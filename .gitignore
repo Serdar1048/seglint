@@ -15,3 +15,9 @@ seglint-report.html
 
 # benchmark outputs (scripts/benchmark_real.py --out bench_out/<name>)
 bench_out/
+
+# example/export output
+/seglint-examples/
+/examples/
+*.report.html
+/report.html

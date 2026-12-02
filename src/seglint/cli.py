@@ -19,6 +19,8 @@ from seglint.loaders.coco import discover_coco
 from seglint.loaders.png_masks import discover
 from seglint.models import Severity
 from seglint.pipeline import PipelineResult, run_pipeline
+from seglint.report.html import export_examples as export_examples_png
+from seglint.report.html import write_report
 from seglint.report.json_out import build_report, class_stats, write_json
 
 app = typer.Typer(
@@ -164,7 +166,21 @@ def check(
     ] = None,
     fail_on: Annotated[str, typer.Option("--fail-on", help="error|warning|info")] = "error",
     report: Annotated[
-        Path | None, typer.Option("--report", help="HTML report (later phase).")
+        Path | None, typer.Option("--report", help="Write a self-contained HTML report.")
+    ] = None,
+    export_examples: Annotated[
+        Path | None,
+        typer.Option(
+            "--export-examples", help="Write image|mask|overlay PNGs of the suspicious examples."
+        ),
+    ] = None,
+    review_checks: Annotated[
+        str | None,
+        typer.Option(
+            "--review-checks",
+            help="Comma-separated check ids; the report starts with a merged list of samples "
+            "to verify by hand (e.g. G002,G003,G005).",
+        ),
     ] = None,
     json_out: Annotated[Path | None, typer.Option("--json", help="Write JSON report.")] = None,
     max_examples: Annotated[int, typer.Option("--max-examples")] = 50,
@@ -182,7 +198,21 @@ def check(
                analysis_max_side, coco_json)  # fmt: skip
     res = run.result
     if report is not None:
-        err_console.print("[yellow]warning:[/yellow] --report (HTML) is not available yet; ignored")
+        try:
+            info = write_report(
+                res, run.cfg, str(path or images), report, max_examples, _split_ids(review_checks)
+            )
+        except OSError as e:
+            raise _fail(f"cannot write {report}: {e}") from e
+        if not quiet:
+            console.print(f"report: {report} ({info['file_bytes'] / 1e6:.1f} MB)")
+    if export_examples is not None:
+        try:
+            files = export_examples_png(res, run.cfg, export_examples, max_examples)
+        except OSError as e:
+            raise _fail(f"cannot write to {export_examples}: {e}") from e
+        if not quiet:
+            console.print(f"exported {len(files)} example images to {export_examples}")
     if json_out is not None:
         try:
             write_json(

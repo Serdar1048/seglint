@@ -14,6 +14,15 @@ ruff check . && ruff format --check .
 pytest --cov
 ```
 
+## Report options
+
+```bash
+# self-contained HTML report (opens offline) + PNG triptychs of the suspicious examples
+seglint check data/ --report report.html --export-examples examples/ --max-examples 50
+# put a merged "samples to verify by hand" list at the top of the report
+seglint check data/ --report report.html --review-checks G002,G003,G005
+```
+
 ## Related work
 
 See [docs/related-work.md](docs/related-work.md).

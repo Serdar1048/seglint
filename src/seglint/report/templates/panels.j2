@@ -1,0 +1,12 @@
+<div class="panels">
+{% for key, label in (("image", "image"), ("mask", "mask"), ("overlay", "overlay")) %}
+<figure class="panel">
+{% if r.panels and r.panels[key] %}
+<img src="{{ r.panels[key] }}" alt="{{ label }}">
+{% else %}
+<div class="missing">not available</div>
+{% endif %}
+<figcaption>{{ label }}</figcaption>
+</figure>
+{% endfor %}
+</div>
