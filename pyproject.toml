@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "seglint"
+dynamic = ["version"]
+description = "Model-free linter for image segmentation datasets."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Serdar Dedebas" }]
+keywords = ["segmentation", "dataset", "lint", "data-quality", "computer-vision"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+dependencies = [
+    "numpy",
+    "opencv-python-headless",
+    "Pillow",
+    "typer",
+    "rich",
+    "jinja2",
+    "tomli; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+coco = ["pycocotools"]
+dev = ["pytest", "pytest-cov", "ruff"]
+
+[project.scripts]
+seglint = "seglint.cli:app"
+
+[tool.hatch.version]
+path = "src/seglint/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/seglint"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+# The spec is the source of truth; never let the formatter rewrite its code snippets.
+extend-exclude = ["SEGLINT_SPEC.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["seglint"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
