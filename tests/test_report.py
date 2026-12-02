@@ -18,6 +18,7 @@ from seglint.report.html import (
     export_examples,
     render_report,
     safe_name,
+    select_cards,
     select_examples,
 )
 
@@ -287,3 +288,58 @@ def test_pair_panels_align_every_dihedral_transform_on_rgb_images(tmp_path, tid)
     assert pp.image_b.shape == pp.image_a.shape and pp.diff.shape[:2] == pp.image_a.shape[:2]
     assert not (pp.diff == (220, 40, 40)).all(axis=-1).any()  # masks agree after alignment
     assert not (pp.diff == (40, 80, 220)).all(axis=-1).any()
+
+
+def _merged_pair_result(tmp_path):
+    """One pair with an L002 (INFO, similar) and an L004 (WARNING, near-identical) finding, a second
+    pair with only L002, and one sample finding."""
+    res, sa, sb = _pair_result(tmp_path / "p1", with_iou=True)
+    l004 = res.issues[0]
+    l004.data.update(tier="near_identical")
+    l002 = Issue("L002", Severity.INFO, sa.id, "train", "similar pair", 0.3, dict(l004.data))
+    l002.data.update(tier="similar")
+    l002.data.pop("iou")
+    res2, sc, sd = _pair_result(tmp_path / "p2")
+    for s in (sc, sd):
+        res.samples.append(Sample("x_" + s.id, s.split, s.image_path, s.mask_path))
+    other = Issue(
+        "L002", Severity.WARNING, "x_" + sc.id, "train", "pair2", 0.9, dict(res2.issues[0].data)
+    )
+    other.data.update(tier="near_identical", sample_a="x_" + sc.id, sample_b="x_" + sd.id)
+    other.data["transform"], other.data["transform_id"] = "identity", 0
+    res.issues = [l004, l002, other, Issue("G002", Severity.INFO, sa.id, "train", "speck", 0.5)]
+    return res
+
+
+def test_one_card_per_pair_with_all_badges_and_tiers(tmp_path):
+    res = _merged_pair_result(tmp_path)
+    html, info = render_report(res, Config(), "ds")
+    assert info["pair_cards"] == 2 and info["pair_cards_multi_badge"] == 1
+    assert html.count('class="card item finding pair-card"') == 2
+    assert html.count('<figure class="panel">') == 5 * 2 + 3  # 2 pair cards + 1 sample card
+    assert 'data-badges="L002:INFO L004:ERROR"' in html
+    assert "transform of B: flipH" in html and "transform of B: identity" not in html
+    assert html.count('id="pairs"') == 1 and 'href="#pairs"' in html
+    # every finding of the pair is on the card although the pair is listed once
+    assert "similar pair" in html and "pair2" in html
+    # the counter counts pairs once, review rows/duplicates not at all
+    assert len(re.findall(r"item finding", html)) == info["cards"] == 3
+
+
+def test_export_one_png_per_pair_named_with_both_ids_and_checks(tmp_path):
+    res = _merged_pair_result(tmp_path)
+    files = export_examples(res, Config(), tmp_path / "ex")
+    names = sorted(p.name for p in files)
+    assert len(files) == 3
+    assert "L002-L004__train_a__val_b.png" in names  # both checks, both ids
+    assert any(n.startswith("L002__x_train_a__x_val_b") for n in names)
+    assert "G002__train_a.png" in names
+
+
+def test_max_examples_applies_per_check_to_merged_pairs(tmp_path):
+    res = _merged_pair_result(tmp_path)
+    html, info = render_report(res, Config(), "ds", max_examples=1)
+    # L002 top-1 is the x_ pair (0.9); L004 top-1 is the train/a pair: both pairs are shown
+    assert info["pair_cards"] == 2
+    _, groups = select_cards(res.issues, 1)
+    assert [len(g.issues) for g in groups].count(2) == 1

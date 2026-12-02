@@ -21,3 +21,6 @@ bench_out/
 /examples/
 *.report.html
 /report.html
+
+# personal study notes (not published)
+notes/

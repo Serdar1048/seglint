@@ -265,6 +265,79 @@ def select_examples(issues: Sequence[Issue], max_examples: int) -> dict[str, lis
     }
 
 
+TIER_LABELS = {"near_identical": "near-identical", "similar": "similar", "exact": "byte-identical"}
+
+
+def tier_label(i: Issue) -> str:
+    return TIER_LABELS.get(str(i.data.get("tier", "")), "")
+
+
+@dataclass
+class PairGroup:
+    """All findings (L002/L003/L004) about one unordered pair of samples: one card."""
+
+    a: str
+    b: str
+    issues: list[Issue]
+
+    @property
+    def primary(self) -> Issue:
+        return max(self.issues, key=lambda i: (int(i.severity), i.score))
+
+    @property
+    def max_score(self) -> float:
+        return max(i.score for i in self.issues)
+
+    @property
+    def severity(self) -> Severity:
+        return max(i.severity for i in self.issues)
+
+    @property
+    def checks(self) -> list[str]:
+        return sorted({i.check_id for i in self.issues})
+
+    @property
+    def transform_id(self) -> int:
+        return int(self.issues[0].data["transform_id"])
+
+    @property
+    def data(self) -> dict:
+        return self.issues[0].data
+
+    @property
+    def iou_issue(self) -> Issue | None:
+        return next((i for i in self.issues if "iou" in i.data), None)
+
+    @property
+    def badges(self) -> str:
+        """Filter tokens `CHECK:SEVERITY`, one per related finding."""
+        return " ".join(f"{i.check_id}:{i.severity.name}" for i in self.issues)
+
+
+def pair_key(i: Issue) -> tuple[str, str]:
+    return str(i.data.get("sample_a", i.sample_id)), str(i.data["sample_b"])
+
+
+def select_cards(
+    issues: Sequence[Issue], max_examples: int
+) -> tuple[dict[str, list[Issue]], list[PairGroup]]:
+    """Sample findings per check (top `max_examples` by score) and pair findings merged into one
+    group per unordered pair. A pair is shown when it is in the top `max_examples` of any of its
+    checks; the group then carries every pair finding of that pair (all its badges)."""
+    sample_issues = [i for i in issues if not is_pair(i)]
+    pair_issues = [i for i in issues if is_pair(i)]
+    chosen = {
+        pair_key(i) for items in select_examples(pair_issues, max_examples).values() for i in items
+    }
+    groups: dict[tuple[str, str], list[Issue]] = defaultdict(list)
+    for i in sorted(pair_issues, key=lambda i: i.check_id):
+        if pair_key(i) in chosen:
+            groups[pair_key(i)].append(i)
+    out = [PairGroup(a, b, v) for (a, b), v in groups.items()]
+    out.sort(key=lambda g: (-int(g.severity), -g.max_score, g.a, g.b))
+    return select_examples(sample_issues, max_examples), out
+
+
 @dataclass
 class ReviewRow:
     sample_id: str
@@ -309,10 +382,11 @@ def safe_name(text: str, limit: int = 80) -> str:
 def export_examples(
     result: PipelineResult, cfg: Config, out_dir: Path, max_examples: int = 50
 ) -> list[Path]:
-    """Write one PNG per selected (check, sample): `<check>__<sample>.png`.
+    """Write one PNG per selected sample finding (`<check>__<sample>.png`) and one per pair.
 
-    Sample findings get image | mask | overlay; pair findings (L002-L004) get image A | image B |
-    mask A | mask B | mask difference and the file name also carries sample B.
+    Sample findings get image | mask | overlay. A pair (L002-L004 findings merged) gets image A |
+    image B | mask A | mask B | mask difference, named `<checks>__<A>__<B>.png`
+    (e.g. `L002-L004__a__b.png`).
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     samples = {s.id: s for s in result.samples}
@@ -320,30 +394,35 @@ def export_examples(
     written: list[Path] = []
     used: set[str] = set()
     cache: dict[str, np.ndarray] = {}
-    for cid, items in select_examples(result.issues, max_examples).items():
+
+    def save(name: str, key: object, img: np.ndarray) -> None:
+        if name.lower() in used:  # different ids can collapse to one name
+            name += "_" + hashlib.sha1(repr(key).encode()).hexdigest()[:6]
+        used.add(name.lower())
+        path = out_dir / f"{name}.png"
+        Image.fromarray(img).save(path, optimize=True)
+        written.append(path)
+
+    per_check, groups = select_cards(result.issues, max_examples)
+    for cid, items in per_check.items():
         for i in items:
             s = samples.get(i.sample_id)
             if s is None:
                 continue
-            pair = is_pair(i)
-            sb = samples.get(i.data["sample_b"]) if pair else None
-            if sb is None:
-                pair = False
-            name = f"{safe_name(cid, 16)}__{safe_name(i.sample_id)}"
-            if pair:
-                name += f"__{safe_name(i.data['sample_b'])}"
-            if name.lower() in used:  # different ids can collapse to one name
-                name += "_" + hashlib.sha1(repr((i.sample_id, i.data)).encode()).hexdigest()[:6]
-            used.add(name.lower())
-            if pair:
-                img = compose(build_pair_panels(s, sb, int(i.data["transform_id"]), cfg, lut=lut))
-            else:
-                if i.sample_id not in cache:
-                    cache = {i.sample_id: compose(build_panels(s, cfg, lut=lut))}
-                img = cache[i.sample_id]
-            path = out_dir / f"{name}.png"
-            Image.fromarray(img).save(path, optimize=True)
-            written.append(path)
+            if i.sample_id not in cache:
+                cache = {i.sample_id: compose(build_panels(s, cfg, lut=lut))}
+            save(
+                f"{safe_name(cid, 16)}__{safe_name(i.sample_id)}",
+                (cid, i.sample_id),
+                cache[i.sample_id],
+            )
+    for g in groups:
+        sa, sb = samples.get(g.a), samples.get(g.b)
+        if sa is None or sb is None:
+            continue
+        img = compose(build_pair_panels(sa, sb, g.transform_id, cfg, lut=lut))
+        names = "-".join(safe_name(c, 16) for c in g.checks)
+        save(f"{names}__{safe_name(g.a)}__{safe_name(g.b)}", (g.checks, g.a, g.b), img)
     return written
 
 
@@ -426,25 +505,25 @@ def render_report(
             omitted += 1
         review_view.append({"row": r, "anchor": f"rv{n}", "panels": uris})
 
-    chosen = select_examples(result.issues, max_examples)
+    per_check, groups = select_cards(result.issues, max_examples)
     counts = Counter(i.check_id for i in result.issues)
     sev_by_check: dict[str, Counter[str]] = defaultdict(Counter)
     for i in result.issues:
         sev_by_check[i.check_id][i.severity.name] += 1
     sections = []
-    n_cards = n_pairs = 0
-    for cid, items in chosen.items():
+    shown_by_check: Counter[str] = Counter()
+    n_cards = 0
+    for cid, items in per_check.items():
         cards = []
         for i in items:
             if spent >= max_bytes:
                 omitted += 1
                 continue
-            pair = is_pair(i)
-            uris, cost = panels_for(i if pair else i.sample_id)
+            uris, cost = panels_for(i.sample_id)
             spent += cost
-            n_pairs += pair
-            cards.append({"issue": i, "anchor": f"c{n_cards}", "panels": uris, "pair": pair})
+            cards.append({"issue": i, "anchor": f"c{n_cards}", "panels": uris})
             n_cards += 1
+        shown_by_check[cid] = len(cards)
         sections.append(
             {
                 "id": cid,
@@ -454,6 +533,30 @@ def render_report(
                 "cards": cards,
             }
         )
+    pair_cards = []
+    for g in groups:
+        if spent >= max_bytes:
+            omitted += 1
+            continue
+        uris, cost = panels_for(g.primary)
+        spent += cost
+        for c in g.checks:
+            shown_by_check[c] += 1
+        pair_cards.append({"group": g, "anchor": f"c{n_cards}", "panels": uris})
+        n_cards += 1
+    n_pairs = len(pair_cards)
+    n_multi = sum(1 for c in pair_cards if len(c["group"].issues) > 1)
+    pair_checks = sorted({i.check_id for i in result.issues if is_pair(i)})
+    summary = [
+        {
+            "id": cid,
+            "total": counts[cid],
+            "severities": dict(sev_by_check[cid]),
+            "shown": shown_by_check[cid],
+            "anchor": "pairs" if cid in pair_checks else f"check-{cid}",
+        }
+        for cid in sorted(counts)
+    ]
 
     sev_counts = Counter(i.severity.name for i in result.issues)
     splits = sorted(
@@ -475,6 +578,10 @@ def render_report(
         n_issues=len(result.issues),
         sev={s.name: sev_counts.get(s.name, 0) for s in reversed(list(Severity))},
         sections=sections,
+        summary=summary,
+        pair_cards=pair_cards,
+        pair_checks=pair_checks,
+        tier_label=tier_label,
         review=review_view,
         review_total=len(review_all),
         review_checks=sorted({c.strip().upper() for c in review_checks if c.strip()}),
@@ -488,6 +595,7 @@ def render_report(
         "embedded_bytes": sum(n for _, n in cache.values()),
         "cards": n_cards,
         "pair_cards": n_pairs,
+        "pair_cards_multi_badge": n_multi,
         "review_rows": len(review),
         "review_rows_total": len(review_all),
         "omitted_by_budget": omitted,

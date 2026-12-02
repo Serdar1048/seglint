@@ -51,8 +51,8 @@ a{color:#1a5276}
 <h2>Summary</h2>
 <table id="summary">
 <tr><th>check</th><th>suspicious findings</th><th>severity</th><th>examples shown</th></tr>
-{% for s in sections %}
-<tr><td><a href="#check-{{ s.id }}">{{ s.id }}</a></td><td>{{ s.total }}</td>
+{% for s in summary %}
+<tr><td><a href="#{{ s.anchor }}">{{ s.id }}</a></td><td>{{ s.total }}</td>
 <td>{% for k, v in s.severities.items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
 <td>{{ s.shown }}</td></tr>
 {% else %}
@@ -78,14 +78,14 @@ a{color:#1a5276}
 <table>
 <tr><th>#</th><th>sample</th><th>split</th><th>checks</th><th>max score</th><th>panels</th></tr>
 {% for r in review %}
-<tr class="item" data-check="{{ r.row.checks|join(' ') }}" data-sev="{{ r.row.severity.name }}" data-split="{{ r.row.split or '' }}" data-text="{{ (r.row.sample_id ~ ' ' ~ r.row.messages|join(' '))|lower }}">
+<tr class="item" data-badges="{% for c in r.row.checks %}{{ c }}:{{ r.row.severity.name }}{% if not loop.last %} {% endif %}{% endfor %}" data-split="{{ r.row.split or '' }}" data-text="{{ (r.row.sample_id ~ ' ' ~ r.row.messages|join(' '))|lower }}">
 <td>{{ loop.index }}</td><td>{{ r.row.sample_id }}</td><td>{{ r.row.split or '-' }}</td>
 <td>{{ r.row.checks|join(", ") }}</td><td>{{ '%.2f'|format(r.row.max_score) }}</td>
 <td>{% if r.panels %}<a href="#{{ r.anchor }}">view</a>{% else %}omitted (size budget){% endif %}</td></tr>
 {% endfor %}
 </table>
 {% for r in review if r.panels %}
-<div class="card item" id="{{ r.anchor }}" data-check="{{ r.row.checks|join(' ') }}" data-sev="{{ r.row.severity.name }}" data-split="{{ r.row.split or '' }}" data-text="{{ (r.row.sample_id ~ ' ' ~ r.row.messages|join(' '))|lower }}">
+<div class="card item" id="{{ r.anchor }}" data-badges="{% for c in r.row.checks %}{{ c }}:{{ r.row.severity.name }}{% if not loop.last %} {% endif %}{% endfor %}" data-split="{{ r.row.split or '' }}" data-text="{{ (r.row.sample_id ~ ' ' ~ r.row.messages|join(' '))|lower }}">
 <div class="head"><span class="badge {{ r.row.severity.name }}">{{ r.row.severity.name }}</span>
 <strong>{{ r.row.sample_id }}</strong><span>split {{ r.row.split or '-' }}</span>
 <span>{{ r.row.checks|join(", ") }}</span><span>max score {{ '%.2f'|format(r.row.max_score) }}</span></div>
@@ -100,24 +100,37 @@ a{color:#1a5276}
 <section id="check-{{ s.id }}">
 <h2>{{ s.id }} &mdash; {{ s.total }} suspicious findings{% if s.shown < s.total %}, showing the {{ s.shown }} highest-scoring{% endif %}</h2>
 {% for c in s.cards %}
-<div class="card item finding" id="{{ c.anchor }}" data-check="{{ c.issue.check_id }}" data-sev="{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}{% if c.pair and c.issue.data.split_b %} {{ c.issue.data.split_b }}{% endif %}" data-text="{{ (c.issue.sample_id ~ ' ' ~ (c.issue.data.sample_b if c.pair else '') ~ ' ' ~ c.issue.message)|lower }}">
+<div class="card item finding" id="{{ c.anchor }}" data-badges="{{ c.issue.check_id }}:{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}" data-text="{{ (c.issue.sample_id ~ ' ' ~ c.issue.message)|lower }}">
 <div class="head"><span class="badge {{ c.issue.severity.name }}">{{ c.issue.severity.name }}</span>
 <strong>{{ c.issue.check_id }}</strong><strong>{{ c.issue.sample_id }}</strong>
-{% if c.pair %}<span>+ {{ c.issue.data.sample_b }}</span>{% endif %}
-<span>split {{ c.issue.split or '-' }}{% if c.pair %} / {{ c.issue.data.split_b or '-' }}{% endif %}</span><span>score {{ '%.2f'|format(c.issue.score) }}</span></div>
+<span>split {{ c.issue.split or '-' }}</span><span>score {{ '%.2f'|format(c.issue.score) }}</span></div>
 <div class="msg">{{ c.issue.message }}</div>
-{% if c.pair %}
-<div class="pairinfo note">pHash distance {{ c.issue.data.phash_distance }}, dHash distance {{ c.issue.data.dhash_distance }}{% if c.issue.data.transform != 'identity' %}, transform of B: {{ c.issue.data.transform }}{% endif %}{% if c.issue.data.iou is defined %}, mask IoU {{ '%.2f'|format(c.issue.data.iou) }} (threshold {{ c.issue.data.iou_threshold }}){% endif %}{% if c.issue.data.exact %}, byte-identical{% endif %}</div>
-{% set r = c %}
-{% include "pair_panels.j2" %}
-{% else %}
 {% set r = c %}
 {% include "panels.j2" %}
-{% endif %}
 </div>
 {% endfor %}
 </section>
 {% endfor %}
+{% if pair_cards %}
+<section id="pairs">
+<h2>Duplicate pairs ({{ pair_checks|join(", ") }}) &mdash; {{ pair_cards|length }} pairs shown, one card per pair</h2>
+{% for c in pair_cards %}
+{% set g = c.group %}
+{% set p = g.primary %}
+<div class="card item finding pair-card" id="{{ c.anchor }}" data-badges="{{ g.badges }}" data-split="{{ p.data.split_a or '' }}{% if p.data.split_b %} {{ p.data.split_b }}{% endif %}" data-text="{{ (g.a ~ ' ' ~ g.b ~ ' ' ~ g.issues|map(attribute='message')|join(' '))|lower }}">
+<div class="head">
+{% for i in g.issues %}<span class="badge {{ i.severity.name }}">{{ i.check_id }} {{ i.severity.name }}{% if tier_label(i) %} {{ tier_label(i) }}{% endif %}{% if i.data.iou is defined %} IoU {{ '%.2f'|format(i.data.iou) }}{% endif %}</span>{% endfor %}
+<strong>{{ g.a }}</strong><span>+ {{ g.b }}</span>
+<span>split {{ p.data.split_a or '-' }} / {{ p.data.split_b or '-' }}</span><span>score {{ '%.2f'|format(g.max_score) }}</span></div>
+{% for i in g.issues %}<div class="msg">{{ i.message }}</div>
+{% endfor %}
+<div class="pairinfo note">pHash distance {{ p.data.phash_distance }}, dHash distance {{ p.data.dhash_distance }}{% if p.data.transform != 'identity' %}, transform of B: {{ p.data.transform }}{% endif %}{% if g.iou_issue %}, mask IoU {{ '%.2f'|format(g.iou_issue.data.iou) }} (threshold {{ g.iou_issue.data.iou_threshold }}){% endif %}{% if p.data.exact %}, byte-identical{% endif %}</div>
+{% set r = {'panels': c.panels, 'issue': p} %}
+{% include "pair_panels.j2" %}
+</div>
+{% endfor %}
+</section>
+{% endif %}
 {% if clean_checks %}
 <p class="note" id="clean-checks">Checks that ran with 0 findings: {% for c in clean_checks %}{{ c }}: 0 findings{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
@@ -135,8 +148,12 @@ a{color:#1a5276}
   function apply() {
     var c = fc.value, s = fs.value, p = fp.value, t = ft.value.trim().toLowerCase(), shown = 0;
     items.forEach(function (el) {
-      var ok = (!c || (" " + el.dataset.check + " ").indexOf(" " + c + " ") >= 0) &&
-               (!s || el.dataset.sev === s) &&
+      var badges = el.dataset.badges.split(" "), hit = false;
+      for (var k = 0; k < badges.length; k++) {
+        var parts = badges[k].split(":");
+        if ((!c || parts[0] === c) && (!s || parts[1] === s)) { hit = true; break; }
+      }
+      var ok = hit &&
                (!p || (" " + el.dataset.split + " ").indexOf(" " + p + " ") >= 0) &&
                (!t || el.dataset.text.indexOf(t) >= 0);
       el.classList.toggle("hidden", !ok);
