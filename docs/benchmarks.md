@@ -160,7 +160,12 @@ gitignored `bench_out/`):
 | rough_boundary | 0.5% | 1% | 2% | each contour point jittered by up to that fraction of L, refilled |
 | wrong_mask | - | - | - | mask of another of the 300 samples, resized to this image |
 
-**Results:**
+**Results (v1):**
+
+> **INVALID TEST: the three `rough_boundary` rows below.** The v1 rough_boundary perturbation
+> punched hundreds of holes into the masks, so it measured hole detection (G003), not boundary
+> roughness. It was replaced by a hole-free version (v2). The v2 results are in
+> [Rough boundary v2 and the realistic mix](#rough-boundary-v2-and-the-realistic-mix). The other rows are unaffected.
 
 | Perturbation | Level | Param | Valid | Rule (i) | Rule (ii) | New WARNING+ | AUROC [95% CI] | Top-30 | Top-60 | Check giving the top score when caught |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -243,3 +248,63 @@ do not see whether the mask covers the right part of the image.
 - One dataset (ISIC 2018 Task 1).
 - The rough_boundary perturbation is confounded by the holes it creates.
 - Thresholds were not tuned with this test.
+
+### Rough boundary v2 and the realistic mix
+
+**Why:** The v1 `rough_boundary` perturbation was invalid because it created holes, so it measured G003.
+- **New perturbation (v2):** Each outer contour is displaced along its normal by smooth noise.
+  The noise is Gaussian-smoothed along the contour (sigma = 0.5% of the contour length) and scaled
+  to a peak of 0.5% / 1% / 2% of L.
+- **No new holes:** Holes the new outline would create are filled, and the original holes are
+  kept, so the hole count never grows. A unit test checks this, and checks that perimeter / sqrt(area)
+  grows with the level.
+- **Process:** Parameters were committed (`bec89cd`) before the run. seglint source unchanged
+  since `8cb46fa`.
+
+**Realistic mix:** The paired layout puts 300 originals next to 300 perturbed copies, so 50% of
+the dataset is perturbed. That shifts dataset-relative checks such as G005. The realistic layout
+uses the same 300 samples, with a fixed 30 of them (seed 5679) perturbed and the other 270 left
+untouched. No sample appears twice.
+- **Detection:** Measured against the same sample's score in the baseline run (the 300 originals
+  scanned alone).
+- **AUROC:** Compares the 30 perturbed samples with the 270 originals.
+- **Top-30 share:** The share of perturbed samples among the 30 highest scores. Chance level is 10%.
+
+Paired (300 + 300):
+
+| Perturbation | Level | Param | Valid | Rule (i) | Rule (ii) | New WARNING+ | AUROC [95% CI] | Top-30 | Top-60 | Check giving the top score when caught |
+|---|---|---|---|---|---|---|---|---|---|---|
+| rough_boundary | light | 0.005 | 300/300 | 11% | 12% | 8% | 0.51 [0.48, 0.54] | 83% | 50% | G002 23, G004 13 |
+| rough_boundary | medium | 0.01 | 300/300 | 12% | 12% | 8% | 0.51 [0.48, 0.55] | 73% | 50% | G002 20, G004 17 |
+| rough_boundary | heavy | 0.02 | 300/300 | 14% | 15% | 8% | 0.52 [0.49, 0.55] | 73% | 48% | G002 23, G004 22 |
+
+Realistic (30 perturbed among 300):
+
+| Perturbation | Level | Perturbed / originals | Rule (i) | Rule (ii) | AUROC [95% CI] | Top-30 share | G005 on perturbed | G005 on originals |
+|---|---|---|---|---|---|---|---|---|
+| rough_boundary | light | 30 / 270 | 7% | 13% | 0.49 [0.42, 0.56] | 7% | 0% | 1% |
+| rough_boundary | medium | 30 / 270 | 17% | 20% | 0.53 [0.46, 0.60] | 7% | 0% | 1% |
+| rough_boundary | heavy | 30 / 270 | 17% | 20% | 0.53 [0.45, 0.61] | 3% | 0% | 1% |
+
+**G005 (jagged boundary) specifically:**
+
+| Layout | G005 on perturbed (light / medium / heavy) | G005 on originals |
+|---|---|---|
+| paired | 0.7% / 0.3% / 0.3% | 1.3% |
+| realistic | 0% / 0% / 0% | 1.1% |
+
+**Reading:**
+- **G005 does not detect the v2 boundary roughness at any level, in either layout.** Perturbed masks
+  are flagged by G005 no more often than the originals, and AUROC is at chance (0.49-0.53).
+- The realistic top-30 share (3-7%) is at or below the 10% chance level.
+- The paired-vs-realistic comparison cannot show a median-dependence effect for G005, because G005
+  fires on almost nothing in both layouts.
+- **Paired top-30 share (73-83%):** It is high while the paired AUROC is about 0.5. A minority of
+  perturbed masks get high scores from G002 (specks) and G004 (border contact): the displaced
+  outline occasionally pinches off a small piece or reaches the image edge. This is a side effect
+  of the perturbation, not roughness detection.
+- **Possible reasons, not measured:**
+  - The heavy level raises perimeter / sqrt(area) by about 10% on a test ellipse, which is small next
+    to the natural spread of ISIC outlines.
+  - The threshold is 10 scaled MADs.
+  - The measure is taken on the 1024 px analysis grid, which smooths fine wiggles.
