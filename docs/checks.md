@@ -216,9 +216,12 @@ than the stride can be dropped; specks defined relative to the image area are al
   rate is flat over two orders of magnitude (the specks are tiny), so the value is not
   critical; 1e-4 kept. Synthetic: clean masks have 0 specks, injected ones 3-6 specks of 1-4 px.
 - False-positive risk: tiny legitimate objects; if the only component of a class is tiny it is
-  still reported. On ISIC about 16% of masks carry stray components, so expect many hits.
-- Measured (grid only, SUPERSEDED: see "Pre-tour revision"): synthetic recall 80/80, 0/1200
-  clean false alarms; ISIC 16.4% flagged (all downscale artifacts); injection
+  still reported. The ~16% ISIC rate measured here was a downscaling artifact (SUPERSEDED): at
+  true resolution G002 flags 0 of 2594 ISIC masks (pre-tour revision, commit `4194a43`; ISIC
+  summary table below) and 0 of 300 on the ISIC development set (commit `fdd3cce`).
+- Measured (grid only, SUPERSEDED: see "Pre-tour revision"; current ISIC value 0 of 2594 at true
+  resolution, commit `4194a43`): synthetic recall 80/80, 0/1200 clean false alarms; ISIC 16.4%
+  flagged (all downscale artifacts); injection
   (5 specks of 3e-5 of the area) 100/100; 2x2 px specks at true size: 80/100 with the 1024 px
   analysis grid, 100/100 without.
 
@@ -231,8 +234,12 @@ than the stride can be dropped; specks defined relative to the image area are al
   holes (probably real structure) are not "small". Synthetic: clean 0 holes, injected 1-3 holes
   of 1-4 px.
 - False-positive risk: real holes (ring-shaped objects) and boundary pockets of ragged masks
-  (synthetic jagged masks trigger it in 69 of 80 cases, ISIC 16%). INFO only.
-- Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 16.0%; injection 100/100.
+  (synthetic jagged masks trigger it in 69 of 80 cases). On ISIC 12.3% of the masks are flagged
+  (320 of 2594 at true resolution, commit `4194a43`; the 16% measured here on the analysis grid
+  is SUPERSEDED), 12.0% (36 of 300) on the ISIC development set (commit `fdd3cce`); these are flag
+  rates, not false-alarm rates.
+- Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 16.0% on the grid only
+  (SUPERSEDED; current 12.3%, see above); injection 100/100.
 
 ### G004 - mask touches the image border (INFO) - PROFILE CHECK, off by default
 > **Status:** moved to the dataset profile. Border contact is a property of how the photos were
