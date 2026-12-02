@@ -97,6 +97,10 @@ pytest                      # fast: skips tests marked slow
 pytest --runslow --cov      # everything, as CI runs it (coverage gate 80%)
 ```
 
+The default `pytest` run is fast: slow accuracy and integration tests (synthetic datasets with
+injected errors, parallel workers, end-to-end report runs) are marked `slow` and skipped. They run
+with `--runslow` and always in CI, on ubuntu and windows with Python 3.10, 3.11 and 3.12.
+
 ## Related work
 
 See [docs/related-work.md](docs/related-work.md).
