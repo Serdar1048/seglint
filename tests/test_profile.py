@@ -94,3 +94,18 @@ def test_profile_in_stats_json_and_report_never_in_budget(tmp_path):
     assert data["summary"]["by_check"]["G004"] == 3  # reported as findings when asked ...
     assert all("G004" not in row["checks"] for row in data["budget"]["rows"])  # ... never ranked
     assert data["dataset_normal"]["profile"]["border_touch"]["n_touching"] == 3
+
+
+def test_g005_is_experimental_and_off_by_default(tmp_path):
+    assert "G005" not in {c.id for c in get_checks()}
+    assert "G005" not in {c.id for c in get_checks(select=["G005"])}  # needs --experimental
+    assert "G005" in {c.id for c in get_checks(experimental=True)}
+    root = _border_dataset(tmp_path / "ds")
+    cfg = tmp_path / "seglint.toml"
+    cfg.write_text("experimental = true\n", encoding="utf-8")
+    r = CliRunner().invoke(
+        app, ["check", str(root), "--config", str(cfg), "--explain-config"], terminal_width=200
+    )
+    assert r.exit_code == 0
+    line = next(ln for ln in r.output.splitlines() if " experimental " in ln)
+    assert "True" in line and "user config" in line

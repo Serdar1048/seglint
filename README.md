@@ -7,7 +7,7 @@ their files), never at the pixels of the images, and tells you which samples are
   near-empty or full-image masks, fragmented masks, speckles, small holes.
 - **Relative checks** (judged against the rest of *this* dataset): a mask whose area fraction,
   position, shape or object count is extreme relative to this dataset's own median and spread
-  (`R001`-`R004`, relative tiers of `G002`/`G003`, `G005`). A relative finding means "unusual for
+  (`R001`-`R004`, relative tiers of `G002`/`G003`). A relative finding means "unusual for
   this dataset", **not** "error": a rare but correct mask is exactly what it lists.
 - **Dataset profile** (information, not findings): how many masks touch the image border and
   how image resolutions are spread (`G004`/`T003` as findings only with `--include-profile-checks`).
@@ -74,7 +74,8 @@ Measured evidence (older seglint versions, ISIC 2018 Task 1, one dataset; detail
 - Controlled perturbation (300 masks, damaged on purpose): at the heaviest level shift is
   detected in 18%, dilate in 24%, wrong mask in 22% of the cases (AUROC 0.55, 0.49, 0.52, i.e.
   about chance), whereas holes (99%, AUROC 0.99) and specks (99%, AUROC 1.00) are found.
-  Smooth boundary roughness was not detected by `G005` at any level (AUROC 0.49-0.53). See
+  Smooth boundary roughness was not detected by `G005` at any level (AUROC 0.49-0.53); the
+  G005 roughness check is therefore **off by default** (`--experimental` turns it on). See
   [Controlled perturbation benchmark](docs/benchmarks.md#controlled-perturbation-benchmark).
 
 Other limits: relative checks need enough samples (50 in total, 30 per class; otherwise they are

@@ -252,6 +252,11 @@ than the stride can be dropped; specks defined relative to the image area are al
   border); ISIC 8.8%; injection (disk centred on a border point) 100/100.
 
 ### G005 - jagged boundary (WARNING, scope: dataset)
+> **Status: EXPERIMENTAL, off by default.** The G005 roughness check scored at chance level in
+> the controlled perturbation benchmark with a smooth, hole-free boundary perturbation (AUROC
+> 0.49-0.53, see [docs/benchmarks.md](benchmarks.md#rough-boundary-v2-and-the-realistic-mix)),
+> so it runs only with `--experimental` or `experimental = true` in seglint.toml.
+
 - Catches: components (speckles excluded) whose `perimeter / sqrt(area)` (perimeter from
   `cv2.arcLength`) has a robust z-score (median/MAD, per class, over the whole dataset) above
   `jagged_mad_z`. One finding per sample and class; only the largest component per class is

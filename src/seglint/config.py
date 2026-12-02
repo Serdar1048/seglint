@@ -257,7 +257,8 @@ def effective_values(cfg: Config) -> list[tuple[str, Any, str]]:
     """(key, effective value, source) of every config value, for `check --explain-config`."""
     rows: list[tuple[str, Any, str]] = []
     for key in ("ignore_index", "mask_suffix", "binary", "background_index", "analysis_max_side",
-                "allow_empty_masks", "classes"):  # fmt: skip
+                "allow_empty_masks", "classes", "experimental",
+                "include_profile_checks"):  # fmt: skip
         rows.append((key, getattr(cfg, key), source_of(cfg, key)))
     for f in fields(Thresholds):
         v = getattr(cfg.thresholds, f.name)

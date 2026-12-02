@@ -244,9 +244,14 @@ class G004(BaseCheck):
 
 @register
 class G005(BaseCheck):
+    """Jagged boundary. EXPERIMENTAL, off by default: in the controlled perturbation benchmark
+    (smooth, hole-free boundary roughening) it scored at chance level, AUROC 0.49-0.53
+    (docs/benchmarks.md, "Rough boundary v2 and the realistic mix")."""
+
     id = "G005"
     default_severity = Severity.WARNING
     scope = "dataset"
+    experimental = True
 
     def run_dataset(self, ctx, records):
         cfg = ctx.config
