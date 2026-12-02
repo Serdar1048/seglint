@@ -65,6 +65,10 @@ class SampleRecord:
     sha256: str
     phash: int = 0
     dhash: int = 0
+    # (pHash, dHash) of the 7 non-identity dihedral variants (hashing.DIHEDRAL_NAMES[1:])
+    hash_variants: tuple[tuple[int, int], ...] = ()
+    # class-index thumbnail of the mask (zlib, see maskthumb.py), for the L004 mask comparison
+    mask_thumb: bytes = b""
     # Components are measured on an analysis grid (the mask downscaled with nearest-neighbour when
     # its longer side exceeds `analysis_max_side`); 0 means "same as height/width".
     comp_height: int = 0

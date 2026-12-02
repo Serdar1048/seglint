@@ -36,6 +36,7 @@ class CheckContext:
     config: Config
     # sample_id -> error message for files that failed to load (pipeline emits S004 itself)
     load_errors: dict[str, str] = field(default_factory=dict)
+    cache: dict = field(default_factory=dict)  # per-run scratch shared by the checks
 
 
 class Check(Protocol):

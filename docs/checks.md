@@ -216,7 +216,7 @@ than the stride can be dropped; specks defined relative to the image area are al
   (5 specks of 3e-5 of the area) 100/100; 2x2 px specks at true size: 80/100 with the 1024 px
   analysis grid, 100/100 without.
 
-### G003 - small holes (INFO; WARNING from 1000 holes per class)
+### G003 - small holes (INFO; WARNING when the holes cover >= 0.2% of the class area)
 - Catches: holes inside a class with area <= `small_hole_max_area_frac * grid area`, found via
   the `findContours` (RETR_CCOMP) hierarchy, exact area from the complement's components.
 - Threshold: `small_hole_max_area_frac = 5e-4`. Measured ISIC flag rate by value: 1e-5 15.8%,
@@ -240,9 +240,8 @@ than the stride can be dropped; specks defined relative to the image area are al
 ### G005 - jagged boundary (WARNING, scope: dataset)
 - Catches: components (speckles excluded) whose `perimeter / sqrt(area)` (perimeter from
   `cv2.arcLength`) has a robust z-score (median/MAD, per class, over the whole dataset) above
-  `jagged_mad_z`. One finding per sample and class; only the largest component per class is judged (revised,
-  see the pre-tour section). Skipped for classes with
-  fewer than 20 components. It is dataset scope (not per sample as in the spec table) because
+  `jagged_mad_z`. One finding per sample and class; only the largest component per class is
+  judged (revised, see the pre-tour section). Skipped for classes with fewer than 20 components. It is dataset scope (not per sample as in the spec table) because
   the reference is the dataset median; it still reads records only.
 - Threshold: `jagged_mad_z = 10` (spec default was 3.5). Measured ISIC flagged share by value:
   3.5: 9.6%, 5: 5.3%, 7: 2.7%, 10: 1.0% (25 masks), 15: 0.2%; the ratio distribution there is
@@ -308,7 +307,7 @@ Old behaviour: G002 always WARNING, G003 always INFO.
 | threshold | old | new (provisional) |
 |---|---|---|
 | `speckle_warn_count` (G002) | not existing (always WARNING = N 1) | 3 |
-| `small_hole_warn_count` (G003) | not existing (always INFO) | 1000 |
+| `small_hole_warn_count` (G003) | not existing (always INFO) | 1000, REPLACED in the second revision (section 5) by `small_hole_warn_area_frac` = 0.002 |
 
 G002 on ISIC at true resolution flags no mask, so the real-data distribution is empty and N=3
 is not calibrated on ISIC: it is the smallest injected speck count of the synthetic set (3-6)
@@ -329,6 +328,9 @@ depends on the image size (rank correlation with megapixels 0.72; median holes p
 12 at 0.5-2 Mpx, 98 at 2-8 Mpx, 614 above 8 Mpx; 228 of the 320 flagged masks are above 8 Mpx), so
 a fixed N is partly a resolution filter. Both values are per-class overridable.
 
+(This count table is kept as history: the count depends on the image size, see section 5
+for the resolution-independent measure that replaced it.)
+
 ### 3. G005 vs G002/G003, and the largest-component rule
 Before (grid components, all non-speckle components judged): 25 masks flagged (0.96%). All 25
 also carried G002 and G003 findings of the grid-only kind (100%, against 16.4% / 16.0% base
@@ -348,6 +350,49 @@ ends lie on the same edge). Known shape: a 50x50 square on one edge 49/196 = 0.2
 98/196 = 0.5, a mask that fills the frame 1.0 (`tests/test_geometric.py`). ISIC (228 flagged)
 scores: min 0.0, p10 0.005, p25 0.02, p50 0.06, p75 0.14, p90 0.27, max 0.81.
 
+### 5. G003 tier measure made resolution independent (second revision, PROVISIONAL)
+The hole count of section 2 grows with image size (rank correlation with megapixels 0.72), so
+`small_hole_warn_count` was partly a resolution filter. Candidates measured on the 320 ISIC masks
+G003 flags (true-resolution holes, areas of the holes at or below the small-hole limit, summed per
+class); Spearman correlation of the measure with the image size in megapixels, and with the
+class area as a fraction of the image (lesion size):
+
+| measure | corr. with Mpx | corr. with lesion size | p50 / p90 / p99 |
+|---|---|---|---|
+| hole count (old) | +0.72 | +0.62 | 267 / 1877 / 3481 |
+| holes per megapixel | +0.29 | +0.63 | 20.7 / 77 / 154 |
+| holes per 1000 px of outline | +0.15 | +0.02 | 17.9 / 36.5 / 59 |
+| small-hole area / image area | +0.44 | +0.71 | 1.3e-4 / 6.9e-4 / 1.8e-3 |
+| **small-hole area / class area** | **+0.03** | **-0.20** | 1.3e-3 / 4.2e-3 / 1.1e-2 |
+
+The last one (what share of the object's area is made of small holes) is the least resolution
+dependent and easy to read, so it replaces the count. The flag rate of G003 itself (any small
+hole) is unchanged: 320 masks (12.3%) before and after. Tier table (WARNING when the share is at
+least T):
+
+| T | 1e-4 | 5e-4 | 1e-3 | 2e-3 | 3e-3 | 5e-3 | 1e-2 |
+|---|---|---|---|---|---|---|---|
+| WARNING | 316 | 259 | 197 | 95 | 59 | 26 | 7 |
+| INFO | 4 | 61 | 123 | 225 | 261 | 294 | 313 |
+
+| threshold | old | new (provisional) |
+|---|---|---|
+| `small_hole_warn_count` (WARNING from N holes) | 1000 (86 masks WARNING, 3.3%) | removed |
+| `small_hole_warn_area_frac` (WARNING from this share of the class area) | not existing | 0.002 (95 masks WARNING, 3.7%) |
+
+T = 0.002 was chosen so that the WARNING list stays about as long as the old one (3.3% -> 3.7%
+of the dataset); there is no gap in the distribution that proves the value, so it stays
+provisional. Per size band (0.5-2 / 2-8 / above 8 Mpx) WARNING masks at 0.002: 2 of 25, 30 of 67,
+63 of 228. Synthetic: G003 recall 6/6 on two seeds, 0/120 clean false alarms per seed (any
+severity). `Issue.data` of G003 keeps the raw values (`n_holes`, `hole_area_px`,
+`class_area_px`, `hole_area_frac`, `megapixels`, `holes_per_mpx`, `areas`, `limit`), so a later
+score can be built from them; the score itself is still `n / (n + 3)`.
+
+**G005 is not an independent signal.** Re-measured after this change: 26 of the 27 G005 masks
+(96%) also carry a G003 finding, and 20 of 27 (74%) a G003 WARNING, against base rates of 12.3%
+and 3.7% (about 3.3 of 27 expected if independent). Both read a ragged outline; treat a G005
+finding as a stronger version of the same suspicion, not as a second opinion.
+
 ## Cross-check summary (synthetic, 10 seeds, 120 clean + 46 injected samples each)
 
 Recall is 100% for every T/G check (acceptance: >= 90%) and none of the 1200 clean samples is
@@ -365,6 +410,9 @@ and clean false alarms <= 1% on two seeds.
 | G003 small holes | 320 (was 415 = 16.0% on the grid only) | 12.3% |
 | G004 border | 228 | 8.8% |
 | G005 jagged | 27 (was 25 before the largest-component rule) | 1.0% |
+| L001 identical files | 0 groups | 0% |
+| L002 near-duplicate pairs (no splits) | 48 pairs over 81 images | 3.1% of images |
+| L004 duplicate pairs with inconsistent masks (IoU < 0.9) | 38 of those 48 pairs | - |
 | T003 resolution | 7 | 0.27% |
 | G001, T001, T002, T004 | 0 | 0% |
 
@@ -412,7 +460,8 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
   low-frequency block against its median (64 bits; the median split makes pHash distances
   *even* numbers). **dHash**: 9x8 version, each cell darker than its right neighbour.
 - The record keeps both (`SampleRecord.phash/dhash`, filled in pass 1 from the image that was
-  decoded anyway).
+  decoded anyway), the hashes of the 7 dihedral variants (`hash_variants`) and a 128x128 mask
+  thumbnail (`mask_thumb`, for L004).
 - **Index** (`find_near_pairs`): the 64-bit hash is split into k+1 bands; two hashes within
   Hamming distance k agree exactly on at least one band (pigeonhole), so only hashes sharing a
   band value are compared in full; identical hashes are collapsed first. Test
@@ -438,17 +487,26 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
 
 ## L002 / L003 - near duplicates in the same split (WARNING) / across splits (ERROR)
 - Catches: pairs with pHash Hamming <= `near_dup_hamming` **and** dHash Hamming <=
-  `near_dup_dhash_hamming`, not byte-identical (those are L001). A pair is "across" when both
-  samples have a split and the splits differ. One finding per sample; `data.partners` lists the
-  closest partners with both distances; score = 1 - pHash distance / (limit + 1).
+  `near_dup_dhash_hamming`, not byte-identical (those are L001), also after mirroring or
+  rotating one image (dihedral search, below). A pair is "across" when both samples have a split
+  and the splits differ.
+- **One finding per unordered pair** (not per sample). Primary `sample_id` = the lexicographically
+  smaller id (A), `Issue.split` = A's split, B is in the data. `Issue.data` keys (L002, L003 and
+  L004 share them): `sample_a`, `sample_b`, `split_a`, `split_b`, `phash_distance`,
+  `dhash_distance`, `transform` (name) and `transform_id` (0-7: identity, flipH, flipV, rot90,
+  rot180, rot270, transpose, antitranspose) = the transform to apply to image or mask B to align
+  it with A (rot90 = `numpy.rot90`), `exact` (always false for L002/L003). Score = 1 - pHash
+  distance / (limit + 1). L001 stays one finding per sample (`duplicates`, `n_duplicates`).
 - Thresholds (provisional):
 
   | threshold | old | new |
   |---|---|---|
-  | `near_dup_hamming` (pHash) | 4 (spec default, pHash only) | 6 |
-  | `near_dup_dhash_hamming` | not existing | 8 |
+  | `near_dup_hamming` (pHash, unmodified orientation) | 4 (spec default, pHash only) | 6 |
+  | `near_dup_dhash_hamming` (same orientation) | not existing | 8 |
+  | `near_dup_dihedral_hamming` (mirrored/rotated match) | not existing | 4 |
+  | `near_dup_dihedral_dhash_hamming` (mirrored/rotated match) | not existing | 4 |
 
-- Measurements behind them.
+- Measurements behind the unmodified-orientation limits.
   1. *Unrelated baseline, ISIC.* Distance from every image to its nearest other image. pHash:
      p0.5 2, p1 2, p5 6, p10 8, p25 10, median 14; images whose nearest neighbour is within d:
      d=0 10, d=2 34, d=4 80, d=6 186, d=8 352, d=10 705. dHash: d=2 52, d=4 197, d=6 494, d=8 921.
@@ -457,7 +515,8 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
      spread from 0 to 32 (only 24 pairs have dHash <= 6). By eye (subjective, not verified) a
      sample of the pairs with dHash <= 4 were re-photographs or re-processed versions of one
      lesion, and a sample of pairs with pHash <= 4 but dHash >= 16 were different lesions. Hence
-     the second hash.
+     the second hash. (Numbers of this item were taken with the first hashing version, two-step
+     reduction came later and moves a few distances: 39 pairs became 41 at 6/8.)
   2. *Lightly modified copies of real images.* 150 random ISIC images (seed 0, downscaled to
      600 px for speed), modified in memory only, recall by pair limits (pHash/dHash):
 
@@ -469,38 +528,97 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
      | contrast x1.15 | 97% | 100% |
      | noise sigma 3 | 98% | 99% |
      | crop 1% / 2% / 3% / 5% per side | 82% / 43% / 20% / 3% | 95% / 72% / 43% / 11% |
-     | horizontal flip | 0% | 0% |
 
   3. *Synthetic* (`make_leakage_dataset`, 150 clean images per seed, copies of other images
      injected: 10 exact across splits + 5 in the same split, and per modification 6 across + 3
-     in the same split; the copy and its original must both be flagged). Over 3 seeds: L001,
-     L002, L003 recall 100% each (pooled non-crop copies), clean false alarms 0/150 per seed and
-     per check; the T/G synthetic dataset (2 seeds x 120 clean samples) gets no L finding either.
-     Distances copy -> original, 10 seeds: resize, JPEG, brightness, noise <= 4 (pHash) and <= 3
-     (dHash); the clean nearest-neighbour pHash distance is at least 14.
-  4. *Why 6/8 and not larger.* Pairs on ISIC by limits (pHash/dHash): 2/4 14 pairs, 4/6 24, 6/8
-     39 (76 images, 2.9%), 8/10 90, 10/12 214. Going from 4/6 to 6/8 adds 15 pairs and lifts the
-     recall for a 1% crop from 82% to 95% on real images; by eye (subjective) about half of a
-     random sample of those 15 added pairs looked related, so the extra recall costs precision.
-     8/10 more than doubles the list and was not chosen.
-- Known weak spot: pHash is not crop-robust. A crop of 1% per side is found in 95% of the real
-  ISIC images with 6/8, a 2% crop only in 72%. In the synthetic set (1 px off every side of a
-  96x128 image) the recall is 67% (60 of 90 over 10 seeds; 33% with the old 4/6 limits), so crops
-  are excluded from the pooled recall above and tracked apart
-  (`test_small_crop_is_the_known_weak_spot`). Mirrored or rotated copies are not found at all.
+     in the same split; the copy and its original must both be flagged). Over 3 seeds in the
+     test, 10 seeds measured: resize, JPEG, brightness, noise, flip, rot90, rot180 and
+     mirrored+rotated (transpose) copies are all found: 100% each (90/90 per kind over 10
+     seeds); L001/L002/L003 recall 100% on 3 seeds; **clean false alarms 0/1500 over 10 seeds**
+     (every L check; 0/150 per seed in the test); the T/G synthetic dataset (2 seeds x 120 clean
+     samples) gets no L finding either. Distances copy -> original: resize, JPEG, brightness,
+     noise <= 4 (pHash) and <= 3 (dHash); the clean nearest-neighbour pHash distance is >= 14.
+  4. *Why 6/8 and not larger.* ISIC pairs by limits (pHash/dHash): 2/4 14 pairs, 4/6 24, 6/8 39,
+     8/10 90, 10/12 214 (first hashing version). 4/6 -> 6/8 adds 15 pairs and lifts the recall
+     for a 1% crop from 82% to 95% on real images; by eye (subjective) about half of a random
+     sample of those 15 looked related, so the extra recall costs precision. 8/10 more than
+     doubles the list.
+
+### Dihedral search (mirrored and rotated copies)
+- How: the banded index is built from the original pHashes only. Every record also carries the
+  (pHash, dHash) of the 7 non-identity symmetries of the square (`flipH, flipV, rot90, rot180,
+  rot270, transpose, antitranspose`), computed from the same 64x64 reduction (area averaging
+  commutes with these symmetries; unit-tested to equal the hashes of the transformed image).
+  Each sample is queried with its 8 variant hashes; the pHash + dHash confirmation is done per
+  transform; the best match per unordered pair (smallest summed distance, identity preferred on
+  ties) is reported and its transform recorded. The index returns exactly the brute-force pairs
+  also for the variant queries (`tests/test_hashing.py`, 4 seeds x k in {0, 4, 6, 12}).
+- Cost, measured on the 64x64 reductions (decoding excluded): hashing 0.036 ms/image (identity
+  only) -> 0.301 ms/image with the 7 variants; query: ISIC 2594 images 0.03 s -> 0.24 s; 10,000
+  synthetic unrelated images 0.46 s -> 2.23 s (0.22 ms/image). A full ISIC run (all checks,
+  16 workers) took 128 s; the added hashing is negligible next to decoding.
+- Recall on real images: 150 ISIC images, JPEG quality 65, then each of the 7 transforms: pHash
+  distance max 4 (p95 2), dHash max 5 (p95 2), the same for all transforms; recall 99% at 4/4,
+  100% at 4/6.
+- **Why the dihedral limits are tighter (4/4, was: no such search).** With 7 more chances for
+  a coincidence, the unmodified limits 6/8 give 129 pairs on ISIC instead of 41 (88 extra,
+  mirrored or rotated matches); none of a by-eye sample of 12 of the extra pairs looked like a
+  mirrored or rotated copy (subjective; a small dark blob in the centre of a light field looks alike under every symmetry).
+  By limits (non-identity matches only): 2/4 1 pair, 4/4 7, 4/5 13, 4/6 17, 6/8 90. 4/4 keeps
+  99% recall on transformed copies. **ISIC pairs before -> after: 41 -> 48** (81 images, 3.1%;
+  7 non-identity matches), still unreviewed; with the 6/8 limits it would have been 129.
+- Known limitation, deferred to v0.2: copies cropped by 2% per side or more are mostly missed
+  (see below), and so is anything beyond the 8 symmetries (small rotations, shear, perspective).
+
+- Crop: pHash is not crop-robust. A crop of 1% per side is found in 95% of the real ISIC images
+  with 6/8, a 2% crop in 72%, 3% in 43%, 5% in 11%. In the synthetic set (3-4 px off every side
+  of a 96x128 image, i.e. 3% per side; an earlier version of this text said 1 px, that was wrong)
+  the recall is 67% (60 of 90 over 10 seeds; 33% with the old 4/6 limits). Crops are therefore
+  excluded from the pooled recall and tracked apart (`test_small_crop_is_the_known_weak_spot`).
 - False-positive risk: datasets of near-identical frames (video, burst, serial sections); there
   an L002 list is expected, not an error. L003 is an ERROR because train/test overlap inflates
   scores, but the pair may be intentional.
 
 ### ISIC result (suspicious pairs, aggregate)
-ISIC has no splits, so the pair search is split independent. **L001: 0 groups** (no identical
-files). **Near-duplicate pairs (6/8): 39 pairs over 76 images (2.9% of all images)**, forming 37
-groups (36 pairs and one group of four); pHash distances 0 (5 pairs), 2 (11), 4 (10), 6 (13);
-dHash 0-8. Without splits all of them are L002 (76 samples). To exercise L003, random splits
-(seed 0, 70/15/15, assigned to the samples only for this experiment) give L002 on 32 samples
-(1.2%) and L003 on 45 samples (1.7%). The pair list for manual review (ids and distances) is
-written to `bench_out/isic/near_duplicate_pairs.csv`; whether a pair is a real duplicate has to
-be decided by looking at it.
+ISIC has no splits, so the search is split independent. **L001: 0 groups** (no identical
+files). **Near-duplicate pairs: 48 pairs over 81 images (3.1% of all images)** with the final
+limits (41 in the original orientation at 6/8, 7 mirrored/rotated at 4/4), all L002 because there
+is no split. The pair list for manual review (ids, transform, distances, mask IoU) is written to
+`bench_out/isic/near_duplicate_pairs_iou.csv`; whether a pair is a real duplicate has to be
+decided by looking at it.
+
+## L004 - duplicate pair with inconsistent masks (WARNING)
+- Catches: for every byte-identical pair (L001; each group member against the group's smallest id)
+  and every near-duplicate pair (L002/L003), the masks disagree. Both masks are sampled with
+  nearest neighbour at the centres of a common 128x128 grid (so different sizes compare; kept in
+  the record as a zlib-compressed thumbnail, a few hundred bytes), mask B is aligned with A by
+  the pair's transform, and IoU is computed over the foreground: **IoU = sum over foreground
+  classes of |A and B| / sum of |A or B|**, foreground = every class except the background and
+  the ignore class (for one foreground class, e.g. binary masks, the ordinary IoU; the per-class
+  IoUs are in `data.class_iou`). Pairs where neither mask has foreground are skipped (T001's job).
+  Score = 1 - IoU. Same pair keys as L002/L003 plus `iou`, `class_iou`, `iou_threshold`.
+- Threshold (provisional): `mask_iou_min` old 0.8 (proposed) -> **0.9**. Measured on ISIC: IoU of
+  all 48 near-duplicate pairs: min 0.30, p5 0.37, p10 0.44, p25 0.57, **median 0.78**, p75 0.89,
+  p90 0.94, max 1.00; pairs below 0.5 / 0.6 / 0.7 / 0.8 / 0.9: 7 / 13 / 19 / 25 / 38; histogram
+  (0.2-0.4, 0.4-0.6, 0.6-0.8, 0.8-0.9, 0.9-1.0): 3 / 10 / 12 / 13 / 10. There is no gap in the
+  distribution. Two pairs judged by hand: the pair the user calls clearly different
+  (ISIC_0000519 / ISIC_0011295; pHash 0, dHash 1, identity) has **IoU 0.859** (full-resolution
+  nearest-neighbour IoU 0.858); the pair judged similar (ISIC_0012290 / ISIC_0013594; pHash 0,
+  dHash 0) has **IoU 0.998**. At 0.8 the first would not be flagged; any value in (0.86, 0.998)
+  separates the two, 0.9 was taken (round, between them). Consequence: 38 of the 48 ISIC pairs
+  (79%) are flagged, i.e. real duplicates in ISIC are very often annotated differently; with only
+  two labelled pairs the value is a guess and stays provisional. Thumbnail vs full-resolution
+  IoU over 41 pairs: mean absolute difference 0.0025, max 0.0099.
+- Synthetic analogues (no ISIC image is a fixture): consistent pair (identical, JPEG,
+  brightness, noise, flip, rot90, rot180, transpose with the mask transformed alike) IoU 1.000;
+  inconsistent pair (same image, another mask) IoU ~0; the dihedral alignment is unit-tested for
+  all 7 transforms. 3 seeds in the test: recall 100% of the inconsistent pairs, 0/150 clean
+  false alarms. Pairs that legitimately differ in frame or resolution are reported too: a
+  3%-per-side crop (IoU min 0.73, median 0.83) and a 0.75x resize of a tiny 96x128 mask (min
+  0.85, median 0.92), so on small-image datasets a resized or cropped duplicate can be reported
+  (the tests list them as "allowed", not as expected).
+- False-positive risk: a duplicate whose mask is legitimately in another frame (cropped,
+  resized with a different crop), annotators who outline the same object differently (ISIC).
 
 ## COCO input (`--format coco --coco-json FILE [--images DIR]`)
 - `seglint/loaders/coco.py`. Each COCO image becomes a sample whose mask is rasterized from its
@@ -521,3 +639,48 @@ be decided by looking at it.
   includes S003, T001, G001, G002, G004, L001, L002. pycocotools 2.0.11 was installed into the
   development venv to test compressed RLE (the test is skipped without it); the missing-package
   message has its own test (module import blocked).
+
+# Known limitations (per check)
+
+Read every finding as *suspicious*. **ISIC rates in this catalog are flag rates** (share of masks
+or images a check marks), not false-alarm rates: ISIC contains real annotation problems, so a
+flag there may be correct. Numbers below were measured on ISIC (2594 images) or on the synthetic
+sets unless stated otherwise.
+
+- **S001/S002**: pairing is by file name (with a mask suffix); a dataset with another naming rule
+  shows up as many orphans. **S003**: compares sizes only, not content. **S004**: reports files
+  that cannot be decoded, nothing about wrong content. **S005**: needs a declared class list.
+  **S006**: only the mode, an RGB mask with a palette is accepted without checking the palette.
+  **S007**: only EXIF orientations 5-8 with a matching raw size. **S008**: judged from the file
+  format, not from actual compression damage.
+- **T001**: intentional negative samples are flagged unless `allow_empty_masks`. **T002**: rare is
+  relative to pixel share per split. **T003**: dataset-relative, silent when most images share a
+  size by design. **T004**: needs enough samples per split; calibrated on random splits only.
+- **G001**: ISIC flags 0 masks, so its recall is known from injected data only (98 of 98
+  injectable). **G002**: it found nothing on real ISIC masks at true resolution (0 of 2594; the
+  earlier 16% was a downscaling artifact), so its recall is measured only on injected data:
+  100/100 for 5 specks of 3e-5 of the area, and 89/100 for 2x2 px specks (80/100 before the true-
+  resolution confirmation); a speck smaller than the analysis-grid stride that the grid dropped
+  is not found. **G003**: pixel-level pockets of ragged or upsampled masks are common (12.3% of
+  ISIC masks), so the INFO level is very frequent; the WARNING tier (share of class area, 0.002)
+  is provisional. **G004**: any contact with the border counts (8.8% of ISIC masks).
+- **G005**: weak on mild roughness. Injected boundary noise of 1% of the short side is found in
+  26% of the cases at the default `jagged_mad_z = 10` (82% at 7, 100% at 5 and 3.5); 2% in 99%
+  (100% at 7 and below); 4% in 100% (re-measured with the current code on 100 clean ISIC masks;
+  before the largest-component rule: 16% / 73% / 97%). Lower thresholds find more but lengthen
+  the real-data list (3.5: 9.6% of ISIC masks, 10: 1.0%). It also overlaps G003 (26 of 27) and is
+  not an independent signal.
+- **L001**: byte equality only; the same picture re-saved differently is L002's job.
+- **L002/L003**: pHash+dHash on a 64x64 reduction. Misses crops of 2% per side or more (ISIC
+  images: 1% crop 95%, 2% 72%, 3% 43%, 5% 11%; synthetic 3% crop 67%) and anything beyond the 8
+  mirror/rotation symmetries (small rotations, shear, perspective, colour inversions); deferred
+  to v0.2. Similar-looking but different images (same composition) can pair up; the second hash
+  reduces this but does not remove it. Very large groups of identical hashes (blank images)
+  produce all their pairs.
+- **L004**: only meaningful for pairs that L001-L003 found; compares masks on a 128x128 grid, so
+  thin structures are coarse, and masks of a cropped or differently scaled duplicate can differ
+  legitimately (3% crop: IoU min 0.73; 0.75x resize of a tiny mask: min 0.85). The threshold 0.9
+  rests on two hand-judged pairs plus the ISIC distribution (median 0.78) and is provisional.
+- **COCO input**: crowd regions become ignore pixels, bbox-only annotations are skipped,
+  overlapping instances of different classes keep the smaller object; compressed RLE needs
+  pycocotools.

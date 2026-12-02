@@ -13,9 +13,10 @@ import numpy as np
 from seglint.checks._limits import has_small_features
 from seglint.checks.base import Check, CheckContext, checks_by_id
 from seglint.config import Config
-from seglint.hashing import image_hashes
+from seglint.hashing import image_hash_set
 from seglint.loaders.coco import rasterize
 from seglint.loaders.png_masks import load_image, load_mask
+from seglint.maskthumb import make_thumb
 from seglint.models import ComponentStat, Issue, Sample, SampleRecord, Severity
 
 
@@ -148,9 +149,10 @@ def build_record(
             # connected mask); only ~1 in 5 ISIC masks needs this extra pass.
             fine = extract_components(m2, cfg.ignore_index, skip)
     sha = _sha256(sample.image_path) if sample.image_path else ""
-    ph, dh = image_hashes(image) if image is not None else (0, 0)
+    ph, dh, variants = image_hash_set(image) if image is not None else (0, 0, ())
+    thumb = make_thumb(m2) if not multichannel else b""
     return SampleRecord(
-        sample.id, sample.split, m2.shape[0], m2.shape[1], pix, comps, sha, ph, dh,
+        sample.id, sample.split, m2.shape[0], m2.shape[1], pix, comps, sha, ph, dh, variants, thumb,
         comp_height=gh, comp_width=gw, fine_components=fine, valid_labels=not multichannel,
     )  # fmt: skip
 

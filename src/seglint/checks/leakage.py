@@ -1,49 +1,122 @@
-"""Leakage and duplicate checks L001-L003 (dataset scope, records only, no disk access).
+"""Leakage and duplicate checks L001-L004 (dataset scope, records only, no disk access).
 
-L001 groups samples by the sha256 of the image file. L002/L003 look for near duplicates: pHash
-Hamming <= `near_dup_hamming` (found with the banded index of `seglint.hashing`, no O(n^2)
-scan) and dHash Hamming <= `near_dup_dhash_hamming` (both computed in pass 1; the second hash
-removes pairs that merely share a composition). Pairs of byte-identical files are left to L001.
+L001 groups samples by the sha256 of the image file (one finding per sample).
+L002/L003 report near duplicates PER PAIR (one finding per unordered pair, primary sample_id =
+the lexicographically smaller id): pHash Hamming <= `near_dup_hamming` (banded index over the
+original hashes, queried with the hashes of all 8 dihedral variants, so mirrored and rotated
+copies are found) and dHash Hamming <= `near_dup_dhash_hamming` for the same variant (the second
+hash removes pairs that merely share a composition); mirrored/rotated matches must pass the
+tighter `near_dup_dihedral_*` limits. Byte-identical files are left to L001.
+L004 compares the masks of duplicate pairs (exact and near) and reports pairs whose masks
+disagree.
+
+Pair `data` keys (L002, L003, L004): sample_a, sample_b, split_a, split_b, phash_distance,
+dhash_distance, transform (name) and transform_id: the dihedral transform to apply to image or
+mask B to align it with A, exact (bytes identical). L004 adds iou, class_iou, iou_threshold.
 A pair is "same split" when the splits are equal or either sample has no split; it is "across
 splits" when both have a split and the names differ.
 """
 
 from __future__ import annotations
 
-from functools import lru_cache
+from dataclasses import dataclass
 
 from seglint.checks.base import BaseCheck, register
-from seglint.hashing import find_near_pairs, hamming
+from seglint.hashing import (
+    DIHEDRAL_INVERSE,
+    DIHEDRAL_NAMES,
+    apply_dihedral,
+    find_near_pairs_dihedral,
+    hamming,
+)
+from seglint.maskthumb import load_thumb, mask_iou
 from seglint.models import Severity
 
-MAX_LISTED = 10  # partners named in `data`
+MAX_LISTED = 10  # duplicates named in an L001 finding
 
 
 def _has_hash(r) -> bool:
     return bool(r.phash or r.dhash)
 
 
-@lru_cache(maxsize=4)
-def _pairs(hashes: tuple[int, ...], k: int) -> tuple[tuple[int, int, int], ...]:
-    return tuple(find_near_pairs(list(hashes), k))
-
-
 def _cross(a, b) -> bool:
     return bool(a.split and b.split and a.split != b.split)
 
 
-def _near_pairs(ctx, records):
-    """(record_i, record_j, pHash distance, dHash distance) for near-duplicate pairs that are not
-    byte-identical."""
-    recs = [r for r in records if _has_hash(r)]
+@dataclass(frozen=True)
+class Pair:
+    a: object  # SampleRecord with the smaller sample_id
+    b: object
+    transform: int  # apply to B (image or mask) to align it with A
+    phash_distance: int
+    dhash_distance: int
+    exact: bool = False
+
+    @property
+    def cross(self) -> bool:
+        return _cross(self.a, self.b)
+
+    def data(self) -> dict:
+        return {
+            "sample_a": self.a.sample_id,
+            "sample_b": self.b.sample_id,
+            "split_a": self.a.split,
+            "split_b": self.b.split,
+            "phash_distance": self.phash_distance,
+            "dhash_distance": self.dhash_distance,
+            "transform": DIHEDRAL_NAMES[self.transform],
+            "transform_id": self.transform,
+            "exact": self.exact,
+        }
+
+
+def _near_pairs(ctx, records) -> list[Pair]:
+    """Near-duplicate pairs (not byte-identical), best match per unordered pair, sorted by id."""
+    recs = sorted((r for r in records if _has_hash(r)), key=lambda r: r.sample_id)
     th = ctx.config.thresholds
-    for i, j, d in _pairs(tuple(r.phash for r in recs), th.near_dup_hamming):
+    key = (
+        "near", len(recs), id(recs[0]) if recs else 0, id(recs[-1]) if recs else 0,
+        th.near_dup_hamming, th.near_dup_dhash_hamming,
+        th.near_dup_dihedral_hamming, th.near_dup_dihedral_dhash_hamming,
+    )  # fmt: skip
+    if key in ctx.cache:
+        return ctx.cache[key]
+    variants = [tuple(v[0] for v in r.hash_variants) for r in recs]
+    hashes = [r.phash for r in recs]
+    best: dict[tuple[int, int], tuple[tuple[int, int], Pair]] = {}
+    for i, j, t, dp in find_near_pairs_dihedral(hashes, variants, th.near_dup_hamming):
         a, b = recs[i], recs[j]
         if a.sha256 and a.sha256 == b.sha256:
             continue
-        dd = hamming(a.dhash, b.dhash)
-        if dd <= th.near_dup_dhash_hamming:
-            yield a, b, d, dd
+        dd = hamming(a.dhash if t == 0 else a.hash_variants[t - 1][1], b.dhash)
+        # a mirrored/rotated match has 7 more chances to be a coincidence: tighter limits
+        kp = th.near_dup_hamming if t == 0 else th.near_dup_dihedral_hamming
+        kd = th.near_dup_dhash_hamming if t == 0 else th.near_dup_dihedral_dhash_hamming
+        if dp > kp or dd > kd:
+            continue
+        # recs is sorted by id. Query side i with variant t: B_j ~ T_t(A_i) when i < j, so B is
+        # aligned with A by the inverse of t; when i > j the query side is B and A ~ T_t(B).
+        lo, hi = (i, j) if i < j else (j, i)
+        pair = Pair(recs[lo], recs[hi], DIHEDRAL_INVERSE[t] if i < j else t, dp, dd)
+        rank = (dp + dd, t != 0)
+        if (lo, hi) not in best or rank < best[(lo, hi)][0]:
+            best[(lo, hi)] = (rank, pair)
+    out = [best[k][1] for k in sorted(best)]
+    ctx.cache[key] = out
+    return out
+
+
+def _exact_pairs(records) -> list[Pair]:
+    """Byte-identical images: every group member paired with the group's smallest id."""
+    groups: dict[str, list] = {}
+    for r in records:
+        if r.sha256:
+            groups.setdefault(r.sha256, []).append(r)
+    out = []
+    for members in groups.values():
+        members.sort(key=lambda r: r.sample_id)
+        out += [Pair(members[0], m, 0, 0, 0, True) for m in members[1:]]
+    return sorted(out, key=lambda p: (p.a.sample_id, p.b.sample_id))
 
 
 @register
@@ -87,31 +160,19 @@ class _NearDup(BaseCheck):
     across = False
 
     def run_dataset(self, ctx, records):
-        partners: dict[str, list[tuple[int, str, int]]] = {}
-        by_id = {}
-        for a, b, d, dd in _near_pairs(ctx, records):
-            if _cross(a, b) != self.across:
-                continue
-            partners.setdefault(a.sample_id, []).append((d, b.sample_id, dd))
-            partners.setdefault(b.sample_id, []).append((d, a.sample_id, dd))
-            by_id[a.sample_id], by_id[b.sample_id] = a, b
         out = []
-        for sid in sorted(partners):
-            near = sorted(partners[sid])
-            d0, other, dd0 = near[0]
+        for p in _near_pairs(ctx, records):
+            if p.cross != self.across:
+                continue
             where = "another split (possible leakage)" if self.across else "the same split"
+            tr = f"; B is {DIHEDRAL_NAMES[p.transform]}-transformed" if p.transform else ""
             out.append(
                 self.issue(
-                    by_id[sid],
-                    f"image is a near duplicate of {len(near)} sample(s) in {where}; closest: "
-                    f"{other} (pHash Hamming {d0}, dHash {dd0}) (suspicious)",
-                    1.0 - d0 / (ctx.config.thresholds.near_dup_hamming + 1),
-                    partners=[
-                        {"id": o, "phash_distance": d, "dhash_distance": e}
-                        for d, o, e in near[:MAX_LISTED]
-                    ],
-                    n_partners=len(near),
-                    min_distance=d0,
+                    p.a,
+                    f"near duplicate of {p.b.sample_id} in {where} (pHash Hamming "
+                    f"{p.phash_distance}, dHash {p.dhash_distance}{tr}) (suspicious)",
+                    1.0 - p.phash_distance / (ctx.config.thresholds.near_dup_hamming + 1),
+                    **p.data(),
                 )
             )
         return out
@@ -129,3 +190,47 @@ class L003(_NearDup):
     id = "L003"
     default_severity = Severity.ERROR
     across = True
+
+
+@register
+class L004(BaseCheck):
+    """Duplicate pair whose masks disagree.
+
+    IoU of the two mask thumbnails (nearest-neighbour sampled on a common 128x128 grid, mask B
+    first aligned with the pair's dihedral transform) below `mask_iou_min`. IoU = sum over the
+    foreground classes (all but the background and ignore classes) of |A and B| divided by the
+    sum of |A or B|, i.e. the ordinary IoU for one foreground class. Score = 1 - IoU. Pairs where
+    neither mask has foreground are skipped (that is T001's business).
+    """
+
+    id = "L004"
+    default_severity = Severity.WARNING
+    scope = "dataset"
+
+    def run_dataset(self, ctx, records):
+        cfg = ctx.config
+        pairs = [*_exact_pairs(records), *_near_pairs(ctx, records)]
+        out = []
+        for p in sorted(pairs, key=lambda p: (p.a.sample_id, p.b.sample_id)):
+            ta, tb = load_thumb(p.a.mask_thumb), load_thumb(p.b.mask_thumb)
+            if ta is None or tb is None:
+                continue
+            iou, per_class = mask_iou(
+                ta, apply_dihedral(tb, p.transform), cfg.background_index, cfg.ignore_index
+            )
+            if iou is None or iou >= cfg.thresholds.mask_iou_min:
+                continue
+            kind = "byte-identical" if p.exact else "near-duplicate"
+            out.append(
+                self.issue(
+                    p.a,
+                    f"{kind} images {p.a.sample_id} and {p.b.sample_id} have inconsistent masks "
+                    f"(IoU {iou:.2f} < {cfg.thresholds.mask_iou_min}) (suspicious)",
+                    1.0 - iou,
+                    iou=iou,
+                    class_iou={str(c): v for c, v in per_class.items()},
+                    iou_threshold=cfg.thresholds.mask_iou_min,
+                    **p.data(),
+                )
+            )
+        return out

@@ -107,7 +107,8 @@ class G002(BaseCheck):
 
 @register
 class G003(BaseCheck):
-    """Severity tiers: WARNING from `small_hole_warn_count` small holes in a class, else INFO."""
+    """Severity tiers: WARNING when the small holes cover at least `small_hole_warn_area_frac`
+    of the class area (resolution independent), else INFO. Raw measures are kept in `data`."""
 
     id = "G003"
     default_severity = Severity.INFO
@@ -121,16 +122,25 @@ class G003(BaseCheck):
             lim = hole_limit(cfg, cls, area)
             small = sorted(a for c in comps for a in c.hole_areas if a <= lim)
             if small:
-                warn = cfg.thresholds.for_class(cls, "small_hole_warn_count")
+                warn = cfg.thresholds.for_class(cls, "small_hole_warn_area_frac")
+                class_area = sum(c.area for c in comps)
+                hole_area = sum(small)
+                frac = hole_area / class_area if class_area else 0.0
+                mpx = record.height * record.width / 1e6
                 out.append(
                     self.issue(
                         record,
                         f"class {cls} has {len(small)} small hole(s) (<= {lim:.0f} px); "
                         "possible annotation gaps (suspicious)",
                         len(small) / (len(small) + 3),
-                        severity=Severity.WARNING if len(small) >= warn else Severity.INFO,
+                        severity=Severity.WARNING if frac >= warn else Severity.INFO,
                         cls=cls,
                         n_holes=len(small),
+                        hole_area_px=hole_area,
+                        class_area_px=class_area,
+                        hole_area_frac=frac,  # the tier measure: small-hole area / class area
+                        megapixels=mpx,
+                        holes_per_mpx=len(small) / mpx if mpx else 0.0,
                         areas=small[:20],
                         limit=lim,
                     )

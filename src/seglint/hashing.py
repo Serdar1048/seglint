@@ -128,3 +128,104 @@ def brute_force_pairs(hashes: list[int], k: int) -> list[tuple[int, int, int]]:
         for j in range(i + 1, len(hashes))
         if (d := hamming(hashes[i], hashes[j])) <= k
     ]
+
+
+# --- dihedral transforms -----------------------------------------------------------------------
+# The 8 symmetries of the square. `apply_dihedral(a, t)` on an array a: B ~ T_t(A) means that B
+# looks like A mirrored/rotated by t. Hashes of all 8 variants of an image come from its 64x64
+# reduction (area averaging commutes with these symmetries), so mirrored/rotated copies are found
+# without touching the pixels again.
+DIHEDRAL_NAMES = (
+    "identity", "flipH", "flipV", "rot90", "rot180", "rot270", "transpose", "antitranspose",
+)  # fmt: skip
+DIHEDRAL_INVERSE = (0, 1, 2, 5, 4, 3, 6, 7)
+
+
+def apply_dihedral(a: np.ndarray, t: int) -> np.ndarray:
+    if t == 0:
+        return a
+    if t == 1:
+        return a[:, ::-1]
+    if t == 2:
+        return a[::-1]
+    if t == 3:
+        return np.rot90(a, 1)
+    if t == 4:
+        return a[::-1, ::-1]
+    if t == 5:
+        return np.rot90(a, 3)
+    if t == 6:
+        return a.T
+    if t == 7:
+        return a[::-1, ::-1].T
+    raise ValueError(f"dihedral transform id must be 0..7, got {t}")
+
+
+def image_hash_set(image: np.ndarray) -> tuple[int, int, tuple[tuple[int, int], ...]]:
+    """(pHash, dHash, ((pHash, dHash) of the 7 non-identity dihedral variants))."""
+    g = _reduced_gray(image)
+    variants = tuple(
+        (_phash_from(v), _dhash_from(v))
+        for v in (np.ascontiguousarray(apply_dihedral(g, t)) for t in range(1, 8))
+    )
+    return _phash_from(g), _dhash_from(g), variants
+
+
+class BandedIndex:
+    """Banded pHash index over `hashes`; `query(h)` returns every (index, distance <= k)."""
+
+    def __init__(self, hashes: list[int], k: int):
+        self.k = k
+        self.groups: dict[int, list[int]] = {}
+        for i, h in enumerate(hashes):
+            self.groups.setdefault(h, []).append(i)
+        self.bands = band_masks(k)
+        self.tables: list[dict[int, list[int]]] = [{} for _ in self.bands]
+        for h in self.groups:
+            for (shift, mask), table in zip(self.bands, self.tables, strict=True):
+                table.setdefault((h >> shift) & mask, []).append(h)
+
+    def query(self, h: int) -> list[tuple[int, int]]:
+        if self.k < 0:
+            return []
+        seen: set[int] = set()
+        out: list[tuple[int, int]] = []
+        for (shift, mask), table in zip(self.bands, self.tables, strict=True):
+            for cand in table.get((h >> shift) & mask, ()):
+                if cand in seen:
+                    continue
+                seen.add(cand)
+                d = hamming(h, cand)
+                if d <= self.k:
+                    out.extend((i, d) for i in self.groups[cand])
+        return out
+
+
+def find_near_pairs_dihedral(
+    hashes: list[int], variants: list[tuple[int, ...]], k: int
+) -> list[tuple[int, int, int, int]]:
+    """(i, j, t, distance): the pHash of variant t of sample i is within k bits of sample j's own
+    pHash (i != j, t in 0..7). The index holds only the original hashes; each sample is queried
+    with its 8 variant hashes (`variants[i]` = the 7 non-identity ones). Sorted."""
+    index = BandedIndex(hashes, k)
+    out = []
+    for i, h in enumerate(hashes):
+        for t, vh in enumerate((h, *variants[i])):
+            for j, d in index.query(vh):
+                if j != i:
+                    out.append((i, j, t, d))
+    out.sort()
+    return out
+
+
+def brute_force_dihedral(
+    hashes: list[int], variants: list[tuple[int, ...]], k: int
+) -> list[tuple[int, int, int, int]]:
+    """Reference O(n^2 * 8) implementation (tests only)."""
+    return sorted(
+        (i, j, t, d)
+        for i in range(len(hashes))
+        for t, vh in enumerate((hashes[i], *variants[i]))
+        for j in range(len(hashes))
+        if j != i and (d := hamming(vh, hashes[j])) <= k
+    )

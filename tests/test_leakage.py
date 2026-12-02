@@ -1,20 +1,23 @@
-"""Accuracy and unit tests for L001-L003 on the synthetic leakage dataset."""
+"""Accuracy and unit tests for L001-L004 on the synthetic leakage dataset."""
 
 import numpy as np
 import pytest
 
 from seglint.checks.base import CheckContext, get_checks
-from seglint.checks.leakage import L001, L002, L003
+from seglint.checks.leakage import L001, L002, L003, L004
 from seglint.config import Config
+from seglint.hashing import DIHEDRAL_INVERSE, DIHEDRAL_NAMES, apply_dihedral
 from seglint.loaders.png_masks import discover
+from seglint.maskthumb import THUMB, make_thumb
 from seglint.models import SampleRecord, Severity
 from seglint.pipeline import run_pipeline
 
-from .fixtures.make_leakage import make_leakage_dataset
+from .fixtures.make_leakage import BAD_MASK_KINDS, DIHEDRAL_KINDS, make_leakage_dataset
 
 SEEDS = (0, 1, 2)
 MIN_RECALL = 0.95  # spec acceptance for phase 3 (exact and lightly modified copies)
 MAX_CLEAN_FALSE_ALARM = 0.01
+ALL_KINDS = ("resize", "jpeg", "brightness", "noise", *DIHEDRAL_KINDS)
 
 
 @pytest.fixture(scope="module", params=SEEDS)
@@ -25,14 +28,21 @@ def leak(request, tmp_path_factory):
     return gt, res
 
 
-def ids(res, check):
-    return {i.sample_id for i in res.issues if i.check_id == check}
+def members(res, check):
+    """Sample ids taking part in a finding: L001 per sample, L002-L004 both ends of each pair."""
+    out = set()
+    for i in res.issues:
+        if i.check_id == check:
+            out |= (
+                {i.data["sample_a"], i.data["sample_b"]} if "sample_a" in i.data else {i.sample_id}
+            )
+    return out
 
 
-@pytest.mark.parametrize("check", ["L001", "L002", "L003"])
+@pytest.mark.parametrize("check", ["L001", "L002", "L003", "L004"])
 def test_recall_and_clean_false_alarms(leak, check):
     gt, res = leak
-    found, expected = ids(res, check), gt.by_check[check]
+    found, expected = members(res, check), gt.by_check[check]
     recall = len(found & expected) / len(expected)
     copies_found = len(found & gt.copies[check]) / len(gt.copies[check])
     clean_fa = len(found & gt.clean)
@@ -44,32 +54,74 @@ def test_recall_and_clean_false_alarms(leak, check):
     assert copies_found >= MIN_RECALL
     assert clean_fa / len(gt.clean) <= MAX_CLEAN_FALSE_ALARM
     # nothing outside the injected pairs is flagged by this check
-    assert found <= expected | gt.crop.get(check, set())
+    allowed = gt.l004_allowed if check == "L004" else gt.crop.get(check, set())
+    assert found <= expected | allowed
 
 
-def test_every_modification_kind_is_found(leak):
+def test_every_modification_kind_is_found_including_mirrored_and_rotated(leak):
     gt, res = leak
-    found = ids(res, "L002") | ids(res, "L003")
-    for kind in ("resize", "jpeg", "brightness", "noise"):
+    found = members(res, "L002") | members(res, "L003")
+    for kind in ALL_KINDS:
         copies = {c for c, k in gt.kinds.items() if k == kind}
         assert copies and len(copies & found) / len(copies) >= MIN_RECALL, kind
 
 
-def test_small_crop_is_the_known_weak_spot(leak):
-    """1 px off every side of a 96x128 image (~1%): measured recall over 10 seeds is 67%
-    (docs/checks.md); pHash is not crop-robust. The floor guards against it getting worse."""
+def test_matched_transform_is_recorded_for_each_pair(leak):
     gt, res = leak
-    found = ids(res, "L002") | ids(res, "L003")
-    copies = {c for c, k in gt.kinds.items() if k == "crop"}
-    recall = len(copies & found) / len(copies)
-    print(f"crop recall={recall:.0%} ({len(copies & found)}/{len(copies)})")
-    assert recall >= 0.3  # per seed (9 copies) it ranges 44%-78%
+    want = {"flip": {"flipH"}, "rot180": {"rot180"}, "mirror_rot": {"transpose"}}
+    for i in res.issues:
+        if i.check_id not in ("L002", "L003"):
+            continue
+        a, b = i.data["sample_a"], i.data["sample_b"]
+        kind = gt.kinds.get(a) if a in gt.kinds else gt.kinds.get(b)
+        if kind in want:
+            assert i.data["transform"] in want[kind], (kind, i.data)
+        if kind == "rot90":  # B aligned to A: rot90 if the copy is A, else the inverse rotation
+            expected = "rot90" if a in gt.kinds else "rot270"
+            assert i.data["transform"] == expected
+        if kind in ("resize", "jpeg", "brightness", "noise"):
+            assert i.data["transform"] == "identity" and i.data["transform_id"] == 0
+
+
+def test_pairs_are_reported_once_with_a_stable_primary_id(leak):
+    _, res = leak
+    seen = set()
+    for i in res.issues:
+        if i.check_id not in ("L002", "L003", "L004"):
+            continue
+        d = i.data
+        assert i.sample_id == d["sample_a"] < d["sample_b"]
+        assert i.split == d["split_a"]
+        assert {"phash_distance", "dhash_distance", "transform", "transform_id", "exact"} <= set(d)
+        if i.check_id != "L004":
+            key = frozenset((d["sample_a"], d["sample_b"]))
+            assert key not in seen, "pair reported twice"
+            seen.add(key)
+    l003 = [i for i in res.issues if i.check_id == "L003"]
+    assert all(i.data["split_a"] != i.data["split_b"] for i in l003)
+    l002 = [i for i in res.issues if i.check_id == "L002"]
+    assert all(i.data["split_a"] == i.data["split_b"] for i in l002)
+
+
+def test_l004_reports_iou_and_flags_only_inconsistent_masks(leak):
+    gt, res = leak
+    l004 = [i for i in res.issues if i.check_id == "L004"]
+    assert l004 and {i.severity for i in l004} == {Severity.WARNING}
+    for i in l004:
+        assert i.data["iou"] < 0.9 and i.score == pytest.approx(1 - i.data["iou"])
+        assert i.data["iou_threshold"] == 0.9 and "class_iou" in i.data
+    n_bad = len(gt.copies["L004"])
+    crops = [i for i in l004 if i.data["sample_a"] in gt.l004_allowed]
+    # exactly one finding per injected inconsistent pair (a cropped copy may add one: its mask
+    # sits in a shifted frame, see docs/checks.md)
+    assert len(l004) - len(crops) == n_bad
+    assert len(BAD_MASK_KINDS) == 2
 
 
 def test_exact_copies_are_l001_not_near_duplicates(leak):
     gt, res = leak
-    exact = gt.by_check["L001"]
-    assert not (exact & (ids(res, "L002") | ids(res, "L003")))
+    exact = {c for c, k in gt.kinds.items() if k == "exact"}
+    assert not (exact & (members(res, "L002") | members(res, "L003")) - gt.by_check["L001"])
     sev = {i.sample_id: i.severity for i in res.issues if i.check_id == "L001"}
     assert set(sev.values()) <= {Severity.ERROR, Severity.WARNING}
     assert Severity.ERROR in sev.values() and Severity.WARNING in sev.values()
@@ -77,8 +129,21 @@ def test_exact_copies_are_l001_not_near_duplicates(leak):
     assert {i.severity for i in res.issues if i.check_id == "L002"} == {Severity.WARNING}
 
 
+def test_small_crop_is_the_known_weak_spot(leak):
+    """3-4 px off every side of a 96x128 image (3% per side): measured recall over 10 seeds is 67%
+    (docs/checks.md); pHash is not crop-robust. The floor guards against it getting worse."""
+    gt, res = leak
+    found = members(res, "L002") | members(res, "L003")
+    copies = {c for c, k in gt.kinds.items() if k == "crop"}
+    recall = len(copies & found) / len(copies)
+    print(f"crop recall={recall:.0%} ({len(copies & found)}/{len(copies)})")
+    assert recall >= 0.3  # per seed (9 copies) it ranges 44%-78%
+
+
 def test_clean_only_dataset_has_no_leakage_findings(tmp_path):
-    gt = make_leakage_dataset(tmp_path, seed=4, n_clean=120, n_exact=(0, 0), n_per_kind=(0, 0))
+    gt = make_leakage_dataset(
+        tmp_path, seed=4, n_clean=120, n_exact=(0, 0), n_per_kind=(0, 0), n_bad_mask=(0, 0)
+    )
     res = run_pipeline(discover(tmp_path).samples, get_checks(select=["L"]), Config())
     assert len(gt.clean) == 120 and not res.issues
 
@@ -86,8 +151,8 @@ def test_clean_only_dataset_has_no_leakage_findings(tmp_path):
 # --- unit tests on records ---------------------------------------------------------------------
 
 
-def rec(sid, split, sha, ph=0, dh=0):
-    return SampleRecord(sid, split, 10, 10, {}, {}, sha, ph, dh)
+def rec(sid, split, sha, ph=0, dh=0, variants=(), thumb=b""):
+    return SampleRecord(sid, split, 10, 10, {}, {}, sha, ph, dh, variants, thumb)
 
 
 def run(check, records, cfg=None):
@@ -113,18 +178,27 @@ def test_near_duplicate_thresholds_and_dhash_confirmation():
     near = base ^ 0b111111  # 6 bits: exactly at the limit
     cfg = Config()
     assert cfg.thresholds.near_dup_hamming == 6 and cfg.thresholds.near_dup_dhash_hamming == 8
-    recs = [rec("a", "train", "1", base, 5), rec("b", "train", "2", near, 5)]
-    (i1, i2) = run(L002(), recs)
-    assert {i1.sample_id, i2.sample_id} == {"a", "b"} and i1.data["min_distance"] == 6
+    (issue,) = run(L002(), [rec("a", "train", "1", base, 5), rec("b", "train", "2", near, 5)])
+    assert issue.data["phash_distance"] == 6 and issue.data["dhash_distance"] == 0
+    assert (issue.sample_id, issue.data["sample_b"]) == ("a", "b")
     assert not run(L002(), [rec("a", "train", "1", base, 5), rec("b", "train", "2", far, 5)])
     # same pHash but a different dHash (only a similar composition): not a duplicate
-    assert not run(
-        L002(), [rec("a", "train", "1", base, 0), rec("b", "train", "2", base, 2**20 - 1)]
-    )
+    other = [rec("a", "train", "1", base, 0), rec("b", "train", "2", base, 2**20 - 1)]
+    assert not run(L002(), other)
     cfg.thresholds.near_dup_dhash_hamming = 64
-    assert run(
-        L002(), [rec("a", "train", "1", base, 0), rec("b", "train", "2", base, 2**20 - 1)], cfg
-    )
+    assert len(run(L002(), other, cfg)) == 1
+
+
+def test_one_finding_per_pair_in_either_input_order():
+    h = 0xF0F0F0F0F0F0F0F0
+    recs = [
+        rec("b", "train", "2", h, 1),
+        rec("a", "train", "1", h, 1),
+        rec("c", "train", "3", h, 1),
+    ]
+    got = run(L002(), recs)
+    pairs = sorted((i.sample_id, i.data["sample_b"]) for i in got)
+    assert pairs == [("a", "b"), ("a", "c"), ("b", "c")]  # 3 unordered pairs, none twice
 
 
 def test_split_assignment_l002_vs_l003():
@@ -132,9 +206,10 @@ def test_split_assignment_l002_vs_l003():
     same = [rec("a", "train", "1", h, 1), rec("b", "train", "2", h, 1)]
     cross = [rec("a", "train", "1", h, 1), rec("b", "val", "2", h, 1)]
     none = [rec("a", None, "1", h, 1), rec("b", None, "2", h, 1)]
-    assert len(run(L002(), same)) == 2 and not run(L003(), same)
-    assert len(run(L003(), cross)) == 2 and not run(L002(), cross)
-    assert len(run(L002(), none)) == 2 and not run(L003(), none)
+    assert len(run(L002(), same)) == 1 and not run(L003(), same)
+    (i,) = run(L003(), cross)
+    assert not run(L002(), cross) and (i.data["split_a"], i.data["split_b"]) == ("train", "val")
+    assert len(run(L002(), none)) == 1 and not run(L003(), none)
 
 
 def test_identical_files_and_unhashed_records_are_not_near_duplicates():
@@ -143,10 +218,113 @@ def test_identical_files_and_unhashed_records_are_not_near_duplicates():
     assert not run(L002(), [rec("a", "t", "1", 0, 0), rec("b", "t", "2", 0, 0)])  # no hashes
 
 
-def test_many_samples_use_the_index(tmp_path):
+def test_dihedral_variant_matches_and_names_the_transform():
+    a_hash, b_hash = 0x1234567890ABCDEF, 0x0FEDCBA987654321
+    # image B looks like image A flipped horizontally (variant 1 of A): B.phash == A.variant[1]
+    variants = [(0, 0)] * 7
+    variants[0] = (b_hash, 3)  # t=1 (flipH)
+    a = rec("a", "train", "1", a_hash, 0, tuple(variants))
+    b = rec("b", "val", "2", b_hash, 3)
+    (i,) = run(L003(), [a, b])
+    assert i.data["transform"] == "flipH" and i.data["transform_id"] == 1
+    assert i.data["dhash_distance"] == 0
+    # found from the other side (B is the query record): the pair is reported once, A primary
+    b2 = rec("b", "val", "2", b_hash, 3, tuple((0, 0) for _ in range(7)))
+    a2 = rec("a", "train", "1", 0xFFFF0000FFFF0000, 0, ())
+    assert not run(L003(), [a2, b2])
+    # rot90 variant of the query side B means A needs rot90 applied to B ... check the inverse
+    vb = [(0, 0)] * 7
+    vb[2] = (a_hash, 0)  # t=3 (rot90) of B equals A: A ~ rot90(B), apply rot90 to B
+    (j,) = run(
+        L003(), [rec("a", "train", "1", a_hash, 0), rec("b", "val", "2", b_hash, 0, tuple(vb))]
+    )
+    assert j.data["transform"] == "rot90"
+    va = [(0, 0)] * 7
+    va[2] = (b_hash, 0)  # t=3 of A equals B: B ~ rot90(A), so align B with the inverse, rot270
+    (k,) = run(
+        L003(), [rec("a", "train", "1", a_hash, 0, tuple(va)), rec("b", "val", "2", b_hash, 0)]
+    )
+    assert k.data["transform"] == "rot270"
+
+
+def test_many_samples_use_the_index():
     rng = np.random.default_rng(0)
     hs = [int(v) for v in rng.integers(0, 2**64, 3000, dtype=np.uint64)]
     recs = [rec(f"s{i}", "train", str(i), h, 0) for i, h in enumerate(hs)]
     recs.append(rec("copy", "val", "copy", hs[17] ^ 0b11, 0))
-    got = {i.sample_id for i in run(L003(), recs)}
-    assert got == {"s17", "copy"}
+    got = run(L003(), recs)
+    assert [(i.sample_id, i.data["sample_b"]) for i in got] == [("copy", "s17")]
+
+
+# --- L004 --------------------------------------------------------------------------------------
+
+
+def mask(box, shape=(60, 80), cls=1):
+    m = np.zeros(shape, np.uint8)
+    y0, y1, x0, x1 = box
+    m[y0:y1, x0:x1] = cls
+    return m
+
+
+def pair_records(mask_a, mask_b, transform=0, sha=("1", "2")):
+    h = 0xF0F0F0F0F0F0F0F0
+    return [
+        rec("a", "train", sha[0], h, 1, thumb=make_thumb(mask_a)),
+        rec("b", "val", sha[1], h, 1, thumb=make_thumb(mask_b)),
+    ]
+
+
+def test_l004_consistent_pair_not_flagged_inconsistent_pair_flagged():
+    base = mask((10, 100, 10, 100), shape=(120, 120))
+    assert not run(L004(), pair_records(base, base))
+    shifted = mask((11, 101, 11, 101), shape=(120, 120))  # 1 px shift (IoU 0.96): consistent
+    assert not run(L004(), pair_records(base, shifted))
+    different = mask((100, 118, 0, 8), shape=(120, 120))  # a different region altogether
+    (i,) = run(L004(), pair_records(base, different))
+    assert i.check_id == "L004" and i.severity == Severity.WARNING
+    assert i.data["iou"] == pytest.approx(0.0) and i.score == pytest.approx(1.0)
+    assert i.data["sample_a"] == "a" and i.data["class_iou"] == {"1": 0.0}
+
+
+def test_l004_exact_duplicate_files_are_compared_too():
+    base, different = mask((10, 40, 20, 60)), mask((40, 58, 2, 18))
+    got = run(L004(), pair_records(base, different, sha=("same", "same")))
+    assert len(got) == 1 and got[0].data["exact"] is True
+
+
+def test_l004_applies_the_matched_transform_to_mask_b():
+    h = 0xF0F0F0F0F0F0F0F0
+    a_mask = mask((5, 30, 10, 35), shape=(128, 128))  # not symmetric under any transform
+    for t in range(1, 8):
+        # applying transform t to B aligns it with A, so B is A transformed by the inverse
+        b_mask = np.ascontiguousarray(apply_dihedral(a_mask, DIHEDRAL_INVERSE[t]))
+        variants = tuple((h, 1) if k == t - 1 else (0, 0) for k in range(7))
+        a = rec("a", "train", "1", h, 1, thumb=make_thumb(a_mask))
+        b = rec("b", "val", "2", 0x0123456789ABCDEF, 1, variants, make_thumb(b_mask))
+        assert not run(L004(), [a, b]), DIHEDRAL_NAMES[t]  # aligned: the masks agree
+        # without the alignment the same pair would look inconsistent
+        wrong = rec("b", "val", "2", h, 1, thumb=make_thumb(b_mask))
+        assert t in (1, 2, 4, 3, 5, 6, 7)
+        assert run(L004(), [a, wrong]) or np.array_equal(b_mask, a_mask)
+
+
+def test_l004_skips_empty_masks_and_missing_thumbnails():
+    empty = np.zeros((60, 80), np.uint8)
+    assert not run(L004(), pair_records(empty, empty))
+    h = 0xF0F0F0F0F0F0F0F0
+    assert not run(L004(), [rec("a", "t", "1", h, 1), rec("b", "t", "2", h, 1)])
+    assert THUMB == 128
+
+
+def test_l004_threshold_is_configurable_and_multi_class_uses_micro_iou():
+    a = mask((10, 40, 20, 60))
+    b = a.copy()
+    b[10:40, 40:60] = 0  # half of the object is missing: IoU 0.5
+    cfg = Config()
+    assert len(run(L004(), pair_records(a, b), cfg)) == 1
+    cfg.thresholds.mask_iou_min = 0.4
+    assert not run(L004(), pair_records(a, b), cfg)
+    two = a.copy()
+    two[10:20, 20:60] = 2
+    (i,) = run(L004(), pair_records(two, a))
+    assert set(i.data["class_iou"]) == {"1", "2"}

@@ -23,10 +23,14 @@ class Thresholds:
     max_components_per_class: int = 10
     near_dup_hamming: int = 6  # pHash; was 4 (spec default), see docs/checks.md (L002)
     near_dup_dhash_hamming: int = 8  # dHash confirmation of a pHash candidate pair
+    # a match after a flip/rotation (7 extra chances for a coincidence) needs tighter limits
+    near_dup_dihedral_hamming: int = 4
+    near_dup_dihedral_dhash_hamming: int = 4
+    mask_iou_min: float = 0.9  # L004 (provisional; was 0.8): duplicate pairs below are inconsistent
     jagged_mad_z: float = 10.0
     small_hole_max_area_frac: float = 0.0005
     speckle_warn_count: int = 3
-    small_hole_warn_count: int = 1000
+    small_hole_warn_area_frac: float = 0.002  # was small_hole_warn_count = 1000 (provisional)
     rare_class_pixel_frac: float = 0.0003
     resolution_mad_z: float = 5.0
     resolution_min_rel_dev: float = 0.5

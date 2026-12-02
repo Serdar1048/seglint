@@ -21,6 +21,10 @@ from PIL import Image
 
 SPLITS = ("train", "val", "test")
 MODIFICATIONS = ("resize", "jpeg", "brightness", "crop", "noise")
+# dihedral copies: mirrored, rotated, and mirrored + rotated (transpose)
+DIHEDRAL_KINDS = ("flip", "rot90", "rot180", "mirror_rot")
+# same image (exact bytes / brightness shift) but a different mask: L004
+BAD_MASK_KINDS = ("exact_badmask", "brightness_badmask")
 H, W = 96, 128
 
 
@@ -28,16 +32,21 @@ H, W = 96, 128
 class LeakageTruth:
     root: Path
     by_check: dict[str, set[str]] = field(
-        default_factory=lambda: {c: set() for c in ("L001", "L002", "L003")}
+        default_factory=lambda: {c: set() for c in ("L001", "L002", "L003", "L004")}
     )
     copies: dict[str, set[str]] = field(
-        default_factory=lambda: {c: set() for c in ("L001", "L002", "L003")}
+        default_factory=lambda: {c: set() for c in ("L001", "L002", "L003", "L004")}
     )
     clean: set[str] = field(default_factory=set)
-    # crop copies (and their originals) are tracked apart: pHash is not robust to a crop, so the
-    # recall on them is reported separately (docs/checks.md) instead of being pooled
-    crop: dict[str, set[str]] = field(default_factory=lambda: {c: set() for c in ("L002", "L003")})
+    # crop copies (3% off every side) and their originals are tracked apart: pHash is not
+    # robust to a crop, so the recall on them is reported separately (docs/checks.md)
+    crop: dict[str, set[str]] = field(
+        default_factory=lambda: {c: set() for c in ("L002", "L003", "L004")}
+    )
     kinds: dict[str, str] = field(default_factory=dict)  # copy id -> modification name
+    # pairs whose masks legitimately differ in frame or resolution (crop: shifted frame; resize:
+    # 0.75x of a tiny mask): L004 may report them, so they are neither expected nor false alarms
+    l004_allowed: set[str] = field(default_factory=set)
 
     def to_json(self) -> dict:
         return {
@@ -45,6 +54,7 @@ class LeakageTruth:
             "copies": {k: sorted(v) for k, v in sorted(self.copies.items())},
             "clean": sorted(self.clean),
             "crop": {k: sorted(v) for k, v in sorted(self.crop.items())},
+            "l004_allowed": sorted(self.l004_allowed),
             "kinds": dict(sorted(self.kinds.items())),
         }
 
@@ -97,6 +107,14 @@ def modify(img: np.ndarray, mask: np.ndarray, kind: str, rng: np.random.Generato
     if kind == "noise":
         noisy = img.astype(np.float32) + rng.normal(0, 3.0, img.shape)
         return np.clip(noisy, 0, 255).astype(np.uint8), mask, ".png"
+    if kind == "flip":
+        return np.ascontiguousarray(img[:, ::-1]), np.ascontiguousarray(mask[:, ::-1]), ".png"
+    if kind == "rot90":
+        return np.ascontiguousarray(np.rot90(img)), np.ascontiguousarray(np.rot90(mask)), ".png"
+    if kind == "rot180":
+        return np.ascontiguousarray(img[::-1, ::-1]), np.ascontiguousarray(mask[::-1, ::-1]), ".png"
+    if kind == "mirror_rot":  # transpose = mirrored + rotated
+        return np.ascontiguousarray(img.transpose(1, 0, 2)), np.ascontiguousarray(mask.T), ".png"
     raise ValueError(kind)
 
 
@@ -106,11 +124,16 @@ def make_leakage_dataset(
     n_clean: int = 150,
     n_exact: tuple[int, int] = (10, 5),
     n_per_kind: tuple[int, int] = (6, 3),
+    n_bad_mask: tuple[int, int] = (4, 2),
 ) -> LeakageTruth:
     """`n_exact` and `n_per_kind` are (across splits, same split) counts of injected copies."""
     rng = np.random.default_rng(seed)
     gt = LeakageTruth(root)
-    n_orig = sum(n_exact) + sum(n_per_kind) * len(MODIFICATIONS)
+    n_orig = (
+        sum(n_exact)
+        + sum(n_per_kind) * (len(MODIFICATIONS) + len(DIHEDRAL_KINDS))
+        + sum(n_bad_mask) * len(BAD_MASK_KINDS)
+    )
     n_total = n_clean + n_orig
     stems = []  # (split, stem)
     for k in range(n_total):
@@ -142,11 +165,21 @@ def make_leakage_dataset(
         return split, stem
 
     counter = 0
-    for check, kind, across, n in (
+    for check, kind_name, across, n in (
         *[("L001", "exact", a, n_exact[0 if a else 1]) for a in (True, False)],
         *[
             ("L003" if a else "L002", kind, a, n_per_kind[0 if a else 1])
-            for kind in MODIFICATIONS
+            for kind in (*MODIFICATIONS, *DIHEDRAL_KINDS)
+            for a in (True, False)
+        ],
+        *[
+            (
+                "L001" if kind == "exact_badmask" else "L003" if a else "L002",
+                kind,
+                a,
+                n_bad_mask[0 if a else 1],
+            )
+            for kind in BAD_MASK_KINDS
             for a in (True, False)
         ],
     ):
@@ -157,11 +190,20 @@ def make_leakage_dataset(
             counter += 1
             cid, oid = f"{csplit}/{cstem}", f"{osplit}/{ostem}"
             img, m = originals[oid]
+            bad = kind_name.endswith("_badmask")
+            kind = kind_name.removesuffix("_badmask")
+            if bad:
+                other = m
+                while (other > 0).sum() == 0 or ((other > 0) & (m > 0)).sum() > 0.1 * (m > 0).sum():
+                    other = _mask(rng)
             if kind == "exact":
                 shutil.copyfile(root / osplit / "images" / f"{ostem}.png",
                                 root / csplit / "images" / f"{cstem}.png")  # fmt: skip
-                shutil.copyfile(root / osplit / "masks" / f"{ostem}.png",
-                                root / csplit / "masks" / f"{cstem}.png")  # fmt: skip
+                if bad:
+                    Image.fromarray(other).save(root / csplit / "masks" / f"{cstem}.png")
+                else:
+                    shutil.copyfile(root / osplit / "masks" / f"{ostem}.png",
+                                    root / csplit / "masks" / f"{cstem}.png")  # fmt: skip
             else:
                 cimg, cm, suffix = modify(img, m, kind, rng)
                 ip = root / csplit / "images" / f"{cstem}{suffix}"
@@ -169,8 +211,13 @@ def make_leakage_dataset(
                     Image.fromarray(cimg).save(ip, quality=65)
                 else:
                     Image.fromarray(cimg).save(ip)
-                Image.fromarray(cm).save(root / csplit / "masks" / f"{cstem}.png")
+                Image.fromarray(other if bad else cm).save(root / csplit / "masks" / f"{cstem}.png")
                 gt.kinds[cid] = kind
+            if bad:
+                gt.by_check["L004"] |= {cid, oid}
+                gt.copies["L004"].add(cid)
+            if kind in ("crop", "resize"):
+                gt.l004_allowed |= {cid, oid}
             if kind == "crop":
                 gt.crop[check] |= {cid, oid}
             else:

@@ -96,3 +96,50 @@ def test_index_handles_degenerate_inputs():
     assert find_near_pairs([], 4) == [] and find_near_pairs([5], 4) == []
     assert find_near_pairs([7, 7, 7], 4) == [(0, 1, 0), (0, 2, 0), (1, 2, 0)]
     assert find_near_pairs([1, 2], -1) == []
+
+
+# --- dihedral variants -------------------------------------------------------------------------
+
+
+def test_dihedral_ops_are_the_eight_symmetries_with_the_right_inverses():
+    a = np.arange(12).reshape(3, 4)
+    from seglint.hashing import DIHEDRAL_INVERSE, DIHEDRAL_NAMES, apply_dihedral
+
+    assert len(DIHEDRAL_NAMES) == 8
+    assert len({apply_dihedral(np.arange(9).reshape(3, 3), t).tobytes() for t in range(8)}) == 8
+    for t in range(8):
+        back = apply_dihedral(np.ascontiguousarray(apply_dihedral(a, t)), DIHEDRAL_INVERSE[t])
+        assert np.array_equal(back, a), t
+    with pytest.raises(ValueError):
+        apply_dihedral(a, 8)
+
+
+def test_variant_hashes_equal_hashes_of_the_transformed_image():
+    from seglint.hashing import apply_dihedral, image_hash_set
+
+    img = smooth(11, h=128, w=192)  # sides divisible by 64: the reduction commutes exactly
+    ph, dh, variants = image_hash_set(img)
+    assert (ph, dh) == (phash(img), dhash(img)) and len(variants) == 7
+    for t in range(1, 8):
+        moved = np.dstack([apply_dihedral(img[..., c], t) for c in range(3)])  # per channel
+        moved = np.ascontiguousarray(moved)
+        assert variants[t - 1] == (phash(moved), dhash(moved)), t
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("k", [0, 4, 6, 12])
+def test_dihedral_banded_index_equals_brute_force(seed, k):
+    from seglint.hashing import brute_force_dihedral, find_near_pairs_dihedral
+
+    rng = np.random.default_rng(seed * 10 + k)
+    hs = random_hashes(rng, 120, 30, k)
+    variants = [tuple(int(v) for v in rng.integers(0, 2**64, 7, dtype=np.uint64)) for _ in hs]
+    for i in range(0, len(hs), 5):  # plant variant matches: variant t of i is near hash j
+        j = int(rng.integers(len(hs)))
+        t = int(rng.integers(7))
+        v = list(variants[i])
+        v[t] = hs[j] ^ (1 << int(rng.integers(64)))
+        variants[i] = tuple(v)
+    got = find_near_pairs_dihedral(hs, variants, k)
+    assert got == brute_force_dihedral(hs, variants, k)
+    assert any(t > 0 for _, _, t, _ in got) or k == 0

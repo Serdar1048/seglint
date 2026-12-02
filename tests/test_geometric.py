@@ -176,17 +176,32 @@ def test_g002_severity_tiers_by_speck_count():
 def holes(n):
     m = rect(300, 300, 20, 20, 250, 250)
     for k in range(n):
-        m[40, 40 + 4 * k] = 0
+        m[40 + 4 * (k // 50), 40 + 4 * (k % 50)] = 0
     return m
 
 
-def test_g003_severity_tiers_by_hole_count():
+def test_g003_severity_tiers_by_hole_area_fraction():
     cfg = Config()
-    cfg.thresholds.small_hole_warn_count = 4
+    assert cfg.thresholds.small_hole_warn_area_frac == 0.002
+    cfg.thresholds.small_hole_warn_area_frac = 3.5 / 62500  # 3.5 one-pixel holes in a 250x250 blob
     got = [run(G003(), holes(n), cfg)[0] for n in (1, 3, 4, 9)]
     assert [i.severity for i in got] == [Severity.INFO] * 2 + [Severity.WARNING] * 2
     assert [i.data["n_holes"] for i in got] == [1, 3, 4, 9]
     assert run(G003(), holes(2))[0].severity == Severity.INFO  # default tier is high
+    assert run(G003(), holes(130))[0].severity == Severity.WARNING  # 130/62370 > 0.002
+
+
+def test_g003_measure_is_resolution_independent_and_raw_values_are_kept():
+    coarse = holes(130)  # 130 one-pixel holes
+    fine = cv2.resize(coarse, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)  # 4 px each
+    a, b = run(G003(), coarse)[0], run(G003(), fine)[0]
+    assert a.severity == b.severity == Severity.WARNING
+    assert a.data["n_holes"] == b.data["n_holes"] == 130  # the count does not move with scale
+    assert a.data["hole_area_frac"] == pytest.approx(b.data["hole_area_frac"])
+    assert b.data["hole_area_px"] == 4 * a.data["hole_area_px"]
+    assert b.data["megapixels"] == pytest.approx(4 * a.data["megapixels"])
+    assert b.data["holes_per_mpx"] == pytest.approx(a.data["holes_per_mpx"] / 4)  # scale dependent
+    assert {"class_area_px", "hole_area_frac", "hole_area_px", "megapixels"} <= set(a.data)
 
 
 def tentacle_mask():
