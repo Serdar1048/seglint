@@ -19,8 +19,8 @@ from seglint.loaders.coco import discover_coco
 from seglint.loaders.png_masks import discover
 from seglint.models import Severity
 from seglint.pipeline import PipelineResult, run_pipeline
+from seglint.report.html import dataset_label, write_report
 from seglint.report.html import export_examples as export_examples_png
-from seglint.report.html import write_report
 from seglint.report.json_out import build_report, class_stats, write_json
 
 app = typer.Typer(
@@ -58,6 +58,7 @@ class _Run:
     cfg: Config
     layout: str
     result: PipelineResult
+    check_ids: tuple[str, ...] = ()
 
 
 def _run(
@@ -114,7 +115,7 @@ def _run(
     checks = get_checks(sel, ign, experimental) if run_checks else []
     report_s004 = id_selected("S004", sel, ign) and run_checks
     result = run_pipeline(found.samples, checks, cfg, report_s004, workers=workers)
-    return _Run(cfg, found.layout, result)
+    return _Run(cfg, found.layout, result, tuple(c.id for c in checks))
 
 
 def _json_path(path: Path | None) -> Path | None:
@@ -182,6 +183,20 @@ def check(
             "to verify by hand (e.g. G002,G003,G005).",
         ),
     ] = None,
+    review_limit: Annotated[
+        int,
+        typer.Option(
+            "--review-limit",
+            min=1,
+            help="Rows of the --review-checks list (top by severity, score).",
+        ),
+    ] = 30,
+    review_all: Annotated[
+        bool, typer.Option("--review-all", help="Show every row of the --review-checks list.")
+    ] = False,
+    report_full_path: Annotated[
+        bool, typer.Option("--report-full-path", help="Show the full dataset path in the report.")
+    ] = False,
     json_out: Annotated[Path | None, typer.Option("--json", help="Write JSON report.")] = None,
     max_examples: Annotated[int, typer.Option("--max-examples")] = 50,
     config_file: ConfigOpt = None,
@@ -200,7 +215,14 @@ def check(
     if report is not None:
         try:
             info = write_report(
-                res, run.cfg, str(path or images), report, max_examples, _split_ids(review_checks)
+                res,
+                run.cfg,
+                dataset_label(path, images, report_full_path),
+                report,
+                max_examples,
+                _split_ids(review_checks),
+                checks_run=run.check_ids,
+                review_limit=None if review_all else review_limit,
             )
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e

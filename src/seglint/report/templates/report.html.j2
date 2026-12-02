@@ -28,6 +28,7 @@ h2{margin:22px 0 4px;font-size:17px}
 .panels img{display:block;max-width:100%;height:auto;image-rendering:auto;background:#d5d8dc}
 .missing{width:256px;height:128px;background:#d5d8dc;display:flex;align-items:center;justify-content:center;color:#566573}
 .msg{color:#34495e}
+.pairinfo{margin:2px 0 6px}
 .hidden{display:none !important}
 .note{font-size:12px;color:#566573}
 a{color:#1a5276}
@@ -72,8 +73,8 @@ a{color:#1a5276}
 
 {% if review_checks %}
 <section id="review">
-<h2>Samples to verify by hand ({{ review|length }})</h2>
-<p class="note">Unique samples flagged by any of: {{ review_checks|join(", ") }}. One row per sample, highest score first.</p>
+<h2>Samples to verify by hand ({% if review|length < review_total %}top {{ review|length }} of {{ review_total }}{% else %}{{ review_total }}{% endif %})</h2>
+<p class="note">Unique samples flagged by any of: {{ review_checks|join(", ") }}. One row per sample, highest severity then highest score first.{% if review|length < review_total %} Showing only the first {{ review|length }}; use --review-all for the full list.{% endif %}</p>
 <table>
 <tr><th>#</th><th>sample</th><th>split</th><th>checks</th><th>max score</th><th>panels</th></tr>
 {% for r in review %}
@@ -99,17 +100,27 @@ a{color:#1a5276}
 <section id="check-{{ s.id }}">
 <h2>{{ s.id }} &mdash; {{ s.total }} suspicious findings{% if s.shown < s.total %}, showing the {{ s.shown }} highest-scoring{% endif %}</h2>
 {% for c in s.cards %}
-<div class="card item" id="{{ c.anchor }}" data-check="{{ c.issue.check_id }}" data-sev="{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}" data-text="{{ (c.issue.sample_id ~ ' ' ~ c.issue.message)|lower }}">
+<div class="card item finding" id="{{ c.anchor }}" data-check="{{ c.issue.check_id }}" data-sev="{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}{% if c.pair and c.issue.data.split_b %} {{ c.issue.data.split_b }}{% endif %}" data-text="{{ (c.issue.sample_id ~ ' ' ~ (c.issue.data.sample_b if c.pair else '') ~ ' ' ~ c.issue.message)|lower }}">
 <div class="head"><span class="badge {{ c.issue.severity.name }}">{{ c.issue.severity.name }}</span>
 <strong>{{ c.issue.check_id }}</strong><strong>{{ c.issue.sample_id }}</strong>
-<span>split {{ c.issue.split or '-' }}</span><span>score {{ '%.2f'|format(c.issue.score) }}</span></div>
+{% if c.pair %}<span>+ {{ c.issue.data.sample_b }}</span>{% endif %}
+<span>split {{ c.issue.split or '-' }}{% if c.pair %} / {{ c.issue.data.split_b or '-' }}{% endif %}</span><span>score {{ '%.2f'|format(c.issue.score) }}</span></div>
 <div class="msg">{{ c.issue.message }}</div>
+{% if c.pair %}
+<div class="pairinfo note">pHash distance {{ c.issue.data.phash_distance }}, dHash distance {{ c.issue.data.dhash_distance }}{% if c.issue.data.transform != 'identity' %}, transform of B: {{ c.issue.data.transform }}{% endif %}{% if c.issue.data.iou is defined %}, mask IoU {{ '%.2f'|format(c.issue.data.iou) }} (threshold {{ c.issue.data.iou_threshold }}){% endif %}{% if c.issue.data.exact %}, byte-identical{% endif %}</div>
+{% set r = c %}
+{% include "pair_panels.j2" %}
+{% else %}
 {% set r = c %}
 {% include "panels.j2" %}
+{% endif %}
 </div>
 {% endfor %}
 </section>
 {% endfor %}
+{% if clean_checks %}
+<p class="note" id="clean-checks">Checks that ran with 0 findings: {% for c in clean_checks %}{{ c }}: 0 findings{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
 {% if omitted %}
 <p class="note">{{ omitted }} examples were left out to keep the file size under budget; use --max-examples to lower the count.</p>
 {% endif %}
@@ -117,6 +128,7 @@ a{color:#1a5276}
 <script>
 (function () {
   var items = Array.prototype.slice.call(document.querySelectorAll(".item"));
+  var findings = items.filter(function (el) { return el.classList.contains("finding"); });
   var fc = document.getElementById("f-check"), fs = document.getElementById("f-sev"),
       fp = document.getElementById("f-split"), ft = document.getElementById("f-text"),
       cnt = document.getElementById("f-count");
@@ -125,12 +137,12 @@ a{color:#1a5276}
     items.forEach(function (el) {
       var ok = (!c || (" " + el.dataset.check + " ").indexOf(" " + c + " ") >= 0) &&
                (!s || el.dataset.sev === s) &&
-               (!p || el.dataset.split === p) &&
+               (!p || (" " + el.dataset.split + " ").indexOf(" " + p + " ") >= 0) &&
                (!t || el.dataset.text.indexOf(t) >= 0);
       el.classList.toggle("hidden", !ok);
-      if (ok) shown++;
+      if (ok && el.classList.contains("finding")) shown++;
     });
-    cnt.textContent = shown + " of " + items.length + " shown";
+    cnt.textContent = shown + " of " + findings.length + " examples shown";
   }
   [fc, fs, fp].forEach(function (e) { e.addEventListener("change", apply); });
   ft.addEventListener("input", apply);

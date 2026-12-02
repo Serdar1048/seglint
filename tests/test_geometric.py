@@ -361,3 +361,13 @@ def test_background_index_minus_one_examines_every_class():
     r = record_from(m, Config(background_index=-1))
     assert 0 in r.components and isinstance(r.components[0][0], ComponentStat)
     assert isinstance(r, SampleRecord)
+
+
+def test_g003_hole_score_is_monotone_log_scale_without_saturation():
+    from seglint.checks.geometric import hole_score
+
+    assert hole_score(1e-6) == 0.0 and hole_score(1.0) == 1.0
+    vals = [hole_score(f) for f in (3e-5, 1e-4, 1e-3, 2e-3, 1e-2, 3e-2)]
+    assert vals == sorted(vals) and len(set(vals)) == len(vals)
+    assert hole_score(1e-3) == pytest.approx(0.5, abs=1e-9)
+    assert vals[-1] < 1.0  # the largest ISIC fraction is still below the cap

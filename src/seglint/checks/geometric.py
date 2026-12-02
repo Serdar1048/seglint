@@ -105,6 +105,19 @@ class G002(BaseCheck):
         return out
 
 
+HOLE_SCORE_LO = 1e-5  # hole_area_frac mapped to score 0 (about 3x below the smallest ISIC value)
+HOLE_SCORE_HI = 1e-1  # ... to score 1 (3x above the largest ISIC value: not a small gap any more)
+
+
+def hole_score(frac: float) -> float:
+    """G003 suspicion score: log10 of the small-hole area share, scaled to 0..1 over
+    [HOLE_SCORE_LO, HOLE_SCORE_HI]. Replaces n / (n + 3), which saturated at ~1.00 for any mask
+    with a few hundred ragged-boundary pockets."""
+    if frac <= HOLE_SCORE_LO:
+        return 0.0
+    return min(1.0, math.log10(frac / HOLE_SCORE_LO) / math.log10(HOLE_SCORE_HI / HOLE_SCORE_LO))
+
+
 @register
 class G003(BaseCheck):
     """Severity tiers: WARNING when the small holes cover at least `small_hole_warn_area_frac`
@@ -132,7 +145,7 @@ class G003(BaseCheck):
                         record,
                         f"class {cls} has {len(small)} small hole(s) (<= {lim:.0f} px); "
                         "possible annotation gaps (suspicious)",
-                        len(small) / (len(small) + 3),
+                        hole_score(frac),
                         severity=Severity.WARNING if frac >= warn else Severity.INFO,
                         cls=cls,
                         n_holes=len(small),

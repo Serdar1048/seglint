@@ -386,12 +386,39 @@ provisional. Per size band (0.5-2 / 2-8 / above 8 Mpx) WARNING masks at 0.002: 2
 63 of 228. Synthetic: G003 recall 6/6 on two seeds, 0/120 clean false alarms per seed (any
 severity). `Issue.data` of G003 keeps the raw values (`n_holes`, `hole_area_px`,
 `class_area_px`, `hole_area_frac`, `megapixels`, `holes_per_mpx`, `areas`, `limit`), so a later
-score can be built from them; the score itself is still `n / (n + 3)`.
+score can be built from them; the score itself was still `n / (n + 3)` at this point; see section 6.
 
 **G005 is not an independent signal.** Re-measured after this change: 26 of the 27 G005 masks
 (96%) also carry a G003 finding, and 20 of 27 (74%) a G003 WARNING, against base rates of 12.3%
 and 3.7% (about 3.3 of 27 expected if independent). Both read a ragged outline; treat a G005
 finding as a stronger version of the same suspicion, not as a second opinion.
+
+### 6. G003 score on a log scale of the hole share (third revision, PROVISIONAL)
+Old score `n / (n + 3)` (n = number of small holes): saturates. On ISIC (320 G003 findings) 156
+have a score >= 0.99 and 118 >= 0.995; the report's top 20 all print as 1.00 (exact values differ
+only in the 4th decimal), so the ranking told nothing, and it ranked by hole COUNT, which grows
+with image size and ragged outlines (top 20 had 2400-5400 holes but a hole share of only 0.1-1.4%
+of the class).
+
+New score = `clip(log10(hole_area_frac / 1e-5) / 4, 0, 1)`, i.e. a log scale of the same measure
+that already sets the severity tier (small-hole area / class area), mapped from 1e-5 (3x below the
+smallest ISIC value 3.3e-5) to 1e-1 (3x above the largest, 3.1e-2). Chosen over a percentile rank
+because it is stable between runs and datasets (a rank within the run changes whenever samples are
+added) and keeps the score consistent with the tier; the cap values are constants
+(`HOLE_SCORE_LO/HI` in `checks/geometric.py`), provisional like the tier.
+
+| ISIC, 320 G003 findings | old | new |
+|---|---|---|
+| distinct scores (exact / 2 decimals) | 269 / 27 | 320 / 54 |
+| findings at the cap (score 1.00) | 118 at >= 0.995 | 0 |
+| top 20: distinct values (exact / 2 decimals) | 20 / 1 | 20 / 9 (0.69 - 0.88) |
+| score p10 / p50 / p90 | n/a (saturated) | 0.39 / 0.53 / 0.66 |
+| Spearman, old vs new (all 320) | | 0.29 |
+| overlap of the old and new top 20 | | 1 of 20 |
+
+The low rank correlation is intended: the old order was a hole count, the new one the hole share.
+Reviewer lists (`--review-checks`) are sorted by severity, then score, then id, and by default
+show only the top 30 rows (`--review-limit N`, `--review-all` for the whole list).
 
 ## Cross-check summary (synthetic, 10 seeds, 120 clean + 46 injected samples each)
 

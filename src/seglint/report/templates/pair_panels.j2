@@ -1,0 +1,12 @@
+<div class="panels pair">
+{% for key, label in (("image_a", "image A"), ("image_b", "image B" ~ (" (aligned)" if r.issue.data.transform != "identity" else "")), ("mask_a", "mask A"), ("mask_b", "mask B"), ("diff", "mask difference")) %}
+<figure class="panel">
+{% if r.panels and r.panels[key] %}
+<img src="{{ r.panels[key] }}" alt="{{ label }}">
+{% else %}
+<div class="missing">not available</div>
+{% endif %}
+<figcaption>{{ label }}{% if key == "diff" %}: red only A, blue only B, gray both{% endif %}</figcaption>
+</figure>
+{% endfor %}
+</div>
