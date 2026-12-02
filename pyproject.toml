@@ -33,7 +33,7 @@ dependencies = [
 
 [project.optional-dependencies]
 coco = ["pycocotools"]
-dev = ["pytest", "pytest-cov", "ruff"]
+dev = ["pytest", "pytest-cov", "ruff", "matplotlib"]
 
 [project.scripts]
 seglint = "seglint.cli:app"
