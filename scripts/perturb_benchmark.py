@@ -50,10 +50,17 @@ PARAMS: dict[str, tuple] = {
     "relocate": (0.25, 0.50, 1.00),  # translation distance / L, cropped at the image border
     "holes": (3, 10, 30),  # number of holes, radius uniform in [0.01, 0.02] * L
     "specks": (3, 10, 30),  # number of specks outside the mask, same radius
-    "rough_boundary": (0.005, 0.01, 0.02),  # per-point contour jitter amplitude / L
+    # v2: smooth radial displacement along the outer contour, peak amplitude / L (see _roughen)
+    "rough_boundary": (0.005, 0.01, 0.02),
     "wrong_mask": (None,),  # mask of another sample, resized to this image (single level)
 }
 KINDS = list(PARAMS)
+# rough_boundary v2: the white noise along the contour is smoothed with a circular Gaussian whose
+# sigma is this fraction of the contour length (in contour points, at least 2 points).
+ROUGH_SIGMA_FRAC = 0.005
+# realistic mode: this many of the N samples are perturbed, the rest stay original.
+REALISTIC_N_PERTURBED = 30
+REALISTIC_SEED = PERTURB_SEED + 1
 SEV_RANK = {"": 0, "INFO": 1, "WARNING": 2, "ERROR": 3}
 SAMPLE_SCOPE_EXCLUDED = {"L001", "L002", "L003", "L004"}
 
@@ -110,6 +117,38 @@ def _simplify(mask: np.ndarray, target: int) -> np.ndarray:
             hi = mid
     polys = [cv2.approxPolyDP(c, hi, True) for c in cs]
     return _fill(mask.shape, [p for p in polys if len(p) >= 3])
+
+
+def _smooth_circular(x: np.ndarray, sigma: float) -> np.ndarray:
+    n = len(x)
+    k = np.fft.fftfreq(n)
+    return np.real(np.fft.ifft(np.fft.fft(x) * np.exp(-2 * (np.pi * k * sigma) ** 2)))
+
+
+def _roughen(mask: np.ndarray, amp: float, rng: np.random.Generator) -> np.ndarray:
+    """Displace each outer contour along its normal by smooth noise with peak |amp| px.
+
+    Any hole the new outline would create (self-touching outline) is filled, and the original
+    holes are kept, so the number of holes never grows.
+    """
+    holes = _holes_of(mask)
+    new_contours = []
+    for c in _outer_contours(mask, cv2.CHAIN_APPROX_NONE):
+        pts = c[:, 0, :].astype(np.float64)
+        n = len(pts)
+        if n < 8:
+            new_contours.append(c)
+            continue
+        sigma = max(2.0, ROUGH_SIGMA_FRAC * n)
+        noise = _smooth_circular(rng.normal(size=n), sigma)
+        noise *= amp / max(np.abs(noise).max(), 1e-12)
+        step = max(1, round(sigma / 2))
+        tangent = np.roll(pts, -step, axis=0) - np.roll(pts, step, axis=0)
+        normal = np.stack([tangent[:, 1], -tangent[:, 0]], axis=1)
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+        new_contours.append(np.round(pts + normal * noise[:, None]).reshape(-1, 1, 2))
+    filled = _fill(mask.shape, new_contours)
+    return _fill(mask.shape, _outer_contours(filled)) & ~holes
 
 
 def _discs(shape, centres, radii, value_mask: np.ndarray, value: int) -> np.ndarray:
@@ -171,10 +210,7 @@ def perturb(
         info["n"] = p
     elif kind == "rough_boundary":
         amp = p * L
-        holes = _holes_of(mask)
-        cs = _outer_contours(mask, cv2.CHAIN_APPROX_NONE)
-        noisy = [c.astype(np.float64) + rng.uniform(-amp, amp, size=c.shape) for c in cs]
-        out = _fill(mask.shape, [np.round(c) for c in noisy]) & ~holes
+        out = _roughen(mask, amp, rng)
         info["amp_px"] = round(amp, 2)
     elif kind == "wrong_mask":
         assert donor is not None
@@ -212,7 +248,7 @@ def _link(src: Path, dst: Path) -> None:
 
 
 def _build_one(task: tuple) -> list[dict]:
-    idx, sid, donor_sid, img_path, masks_dir, suffix, out = task
+    idx, sid, donor_sid, img_path, masks_dir, suffix, out, realistic = task
     out = Path(out)
     mask = _read_mask(Path(masks_dir) / f"{sid}{suffix}.png")
     donor = _read_mask(Path(masks_dir) / f"{donor_sid}{suffix}.png")
@@ -228,6 +264,16 @@ def _build_one(task: tuple) -> list[dict]:
             if not ok:
                 raise OSError("imwrite failed")
             _link(Path(img_path), vdir / "images" / f"{PREFIX}{sid}{Path(img_path).suffix}")
+        if realistic:  # realistic set: the perturbed mask replaces the original (or stays original)
+            rdst = out / "datasets_realistic" / _variant_name(kind, level) / "masks"
+            rpath = rdst / f"{sid}{suffix}.png"
+            if valid:
+                if rpath.exists():
+                    rpath.unlink()
+                if not cv2.imwrite(str(rpath), pm.astype(np.uint8) * 255):
+                    raise OSError("imwrite failed")
+            else:
+                _link(Path(masks_dir) / f"{sid}{suffix}.png", rpath)
         rows.append({"variant": _variant_name(kind, level), "kind": kind, "level": level,
                      "sample": sid, "valid": valid,
                      **({"donor": donor_sid} if kind == "wrong_mask" else {}), **info})  # fmt: skip
@@ -275,7 +321,23 @@ def build(args: argparse.Namespace) -> None:
             _link(img_of[sid], dsets / name / "images" / img_of[sid].name)
             _link(masks / f"{sid}{tail}", dsets / name / "masks" / f"{sid}{tail}")
 
-    tasks = [(i, sid, donors[i], str(img_of[sid]), str(masks), suffix, str(out))
+    # realistic mode: REALISTIC_N_PERTURBED samples get perturbed, the others stay original,
+    # and no sample appears twice.
+    realistic_set = set(random.Random(REALISTIC_SEED).sample(ids, REALISTIC_N_PERTURBED))
+    rsets = out / "datasets_realistic"
+    for name in [_variant_name(k, i) for k, i in _variants()]:
+        for sub in ("images", "masks"):
+            d = rsets / name / sub
+            d.mkdir(parents=True, exist_ok=True)
+            for old in d.iterdir():
+                old.unlink()
+        for sid in ids:
+            _link(img_of[sid], rsets / name / "images" / img_of[sid].name)
+            if sid not in realistic_set:
+                _link(masks / f"{sid}{tail}", rsets / name / "masks" / f"{sid}{tail}")
+
+    tasks = [(i, sid, donors[i], str(img_of[sid]), str(masks), suffix, str(out),
+              sid in realistic_set)
              for i, sid in enumerate(ids)]  # fmt: skip
     rows: list[dict] = []
     t0 = time.time()
@@ -291,6 +353,8 @@ def build(args: argparse.Namespace) -> None:
         "n": len(ids), "select_seed": SELECT_SEED, "perturb_seed": PERTURB_SEED,
         "params": {k: list(v) for k, v in PARAMS.items()}, "samples": ids,
         "blind_overlap": overlap, "build_seconds": round(time.time() - t0, 1),
+        "realistic_perturbed": sorted(realistic_set), "realistic_seed": REALISTIC_SEED,
+        "rough_sigma_frac": ROUGH_SIGMA_FRAC, "perturbation_version": 2,
         "mask_suffix": suffix,
     }  # fmt: skip
     (out / "selection.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -308,24 +372,35 @@ def _git(*a: str) -> str:
     return subprocess.run(["git", *a], capture_output=True, text=True, check=False).stdout.strip()
 
 
+def _selected(only: str | None) -> list[tuple[str, int]]:
+    kinds = set(only.split(",")) if only else set(KINDS)
+    unknown = kinds - set(KINDS)
+    if unknown:
+        raise SystemExit(f"unknown perturbation kinds: {sorted(unknown)}")
+    return [(k, i) for k, i in _variants() if k in kinds]
+
+
 def run(args: argparse.Namespace) -> None:
     out = Path(args.out)
     sel = json.loads((out / "selection.json").read_text(encoding="utf-8"))
-    runs = out / "runs"
+    paired = args.mode == "paired"
+    runs = out / ("runs" if paired else "runs_realistic")
+    dsets = out / ("datasets" if paired else "datasets_realistic")
     runs.mkdir(exist_ok=True)
-    names = ["baseline"] + [_variant_name(k, i) for k, i in _variants()]
-    meta = {
-        "commit": _git("rev-parse", "HEAD"),
-        "src_dirty": bool(_git("status", "--porcelain", "--", "src")),
-        "python": sys.version.split()[0],
-        "workers": args.workers,
-        "runs": {},
-    }
+    names = [_variant_name(k, i) for k, i in _selected(args.only)]
+    if paired and (args.with_baseline or not (out / "runs" / "baseline.json").exists()):
+        names = ["baseline", *names]
+    meta_path = out / f"run_meta_{args.mode}.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {"runs": {}}
+    meta["commit"] = _git("rev-parse", "HEAD")
+    meta["src_dirty"] = bool(_git("status", "--porcelain", "--", "src"))
+    meta["python"] = sys.version.split()[0]
+    meta["workers"] = args.workers
     from seglint import __version__
 
     meta["seglint_version"] = __version__
     for name in names:
-        d = out / "datasets" / name
+        d = (out / "datasets" / name) if name == "baseline" else dsets / name
         cmd = [sys.executable, "-c", "from seglint.cli import app; app()", "check",
                "--images", str(d / "images"), "--masks", str(d / "masks"),
                "--mask-suffix", sel["mask_suffix"], "--binary", "--workers", str(args.workers),
@@ -339,10 +414,15 @@ def run(args: argparse.Namespace) -> None:
         secs = round(time.time() - t0, 1)
         if proc.returncode not in (0, 1):
             raise SystemExit(f"{name}: seglint exit {proc.returncode}\n{proc.stderr[-2000:]}")
-        meta["runs"][name] = {"seconds": secs, "exit": proc.returncode,
-                              "leakage_checks": name == "baseline"}  # fmt: skip
+        meta["runs"][name] = {
+            "seconds": secs,
+            "exit": proc.returncode,
+            "commit": meta["commit"],
+            "src_dirty": meta["src_dirty"],
+            "leakage_checks": name == "baseline",
+        }
         print(f"{name}: {secs} s, exit {proc.returncode}", flush=True)
-    (out / "run_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
 
 # --------------------------------------------------------------------------- analyze
@@ -412,7 +492,9 @@ def budget_fraction(pos: np.ndarray, neg: np.ndarray, k: int) -> float:
 def analyze(args: argparse.Namespace) -> None:
     out = Path(args.out)
     sel = json.loads((out / "selection.json").read_text(encoding="utf-8"))
-    meta = json.loads((out / "run_meta.json").read_text(encoding="utf-8"))
+    if args.mode == "realistic":
+        return analyze_realistic(args, sel)
+    meta = json.loads((out / "run_meta_paired.json").read_text(encoding="utf-8"))
     ids = sel["samples"]
     with open(out / "perturbations.csv", encoding="utf-8") as f:
         prow = list(csv.DictReader(f))
@@ -429,8 +511,11 @@ def analyze(args: argparse.Namespace) -> None:
 
     results = []
     context_diff = []
+    chosen = _selected(args.only)
     for vi, (kind, level) in enumerate(_variants()):
         name = _variant_name(kind, level)
+        if (kind, level) not in chosen or not (out / "runs" / f"{name}.json").exists():
+            continue
         ps = _per_sample(out / "runs" / f"{name}.json")
         good = [s for s in ids if valid[(name, s)]]
         orig = np.array([_combined(ps.get(s, {})) for s in ids])
@@ -461,6 +546,10 @@ def analyze(args: argparse.Namespace) -> None:
             "top30_perturbed": budget_fraction(pert, orig, 30) if n else None,
             "top60_perturbed": budget_fraction(pert, orig, 60) if n else None,
             "top_check_when_caught": dict(sorted(top_check.items(), key=lambda kv: -kv[1])),
+            "g005_on_perturbed": (sum("G005" in ps.get(PREFIX + s, {}) for s in good) / n
+                                  if n else None),
+            "g005_on_originals": sum("G005" in ps.get(s, {}) for s in ids) / len(ids),
+            "commit": meta["runs"].get(name, {}).get("commit", meta["commit"]),
             "median_iou_vs_original": float(np.median(
                 [float(r["iou_vs_original"]) for r in prow
                  if r["variant"] == name and r["valid"] == "True"])),
@@ -479,11 +568,94 @@ def analyze(args: argparse.Namespace) -> None:
         "run_seconds": {k: v["seconds"] for k, v in meta["runs"].items()},
         "results": results,
     }  # fmt: skip
-    (out / "results.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    _markdown(summary, out / "results.md")
+    tag = f"_{args.tag}" if args.tag else ""
+    (out / f"results_paired{tag}.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    _markdown(summary, out / f"results_paired{tag}.md")
     if args.plots:
         _plots(results, Path(args.plots))
-    print((out / "results.md").read_text(encoding="utf-8"))
+    print((out / f"results_paired{tag}.md").read_text(encoding="utf-8"))
+
+
+def analyze_realistic(args: argparse.Namespace, sel: dict) -> None:
+    """REALISTIC_N_PERTURBED perturbed samples vs the untouched originals in one dataset.
+
+    No sample appears twice. Detection compares a perturbed sample with its own score in the
+    paired baseline run (the same originals scanned alone)."""
+    out = Path(args.out)
+    meta = json.loads((out / "run_meta_realistic.json").read_text(encoding="utf-8"))
+    ids = sel["samples"]
+    pert_ids = set(sel["realistic_perturbed"])
+    with open(out / "perturbations.csv", encoding="utf-8") as f:
+        valid = {(r["variant"], r["sample"]): r["valid"] == "True" for r in csv.DictReader(f)}
+    base = _per_sample(out / "runs" / "baseline.json")
+    results = []
+    for vi, (kind, level) in enumerate(_selected(args.only)):
+        name = _variant_name(kind, level)
+        path = out / "runs_realistic" / f"{name}.json"
+        if not path.exists():
+            continue
+        ps = _per_sample(path)
+        good = [s for s in ids if s in pert_ids and valid[(name, s)]]
+        originals = [s for s in ids if s not in pert_ids]
+        pos = np.array([_combined(ps.get(s, {})) for s in good])
+        neg = np.array([_combined(ps.get(s, {})) for s in originals])
+
+        def raised(s: str, ps: dict = ps) -> bool:
+            b = base.get(s, {})
+            return any(v[1] > b.get(c, (0.0, 0))[1] for c, v in ps.get(s, {}).items())
+
+        caught_i = sum(raised(s) for s in good)
+        caught_ii = sum(_combined(ps.get(s, {})) > _combined(base.get(s, {})) + 1e-9 for s in good)
+        lo, hi = bootstrap_auroc(pos, neg, BOOTSTRAP_SEED + 100 + vi)
+        results.append(
+            {
+                "variant": name,
+                "kind": kind,
+                "level": LEVELS[level] if len(PARAMS[kind]) > 1 else "-",
+                "param": PARAMS[kind][level],
+                "n_perturbed": len(good),
+                "n_original": len(originals),
+                "detect_rule_i": caught_i / len(good),
+                "detect_rule_ii": caught_ii / len(good),
+                "auroc": auroc(pos, neg),
+                "auroc_ci95": [lo, hi],
+                "top30_perturbed": budget_fraction(pos, neg, 30),
+                "g005_on_perturbed": sum("G005" in ps.get(s, {}) for s in good) / len(good),
+                "g005_on_originals": sum("G005" in ps.get(s, {}) for s in originals)
+                / len(originals),
+                "g005_on_same_samples_in_baseline": sum("G005" in base.get(s, {}) for s in good)
+                / len(good),
+                "commit": meta["runs"][name]["commit"],
+            }
+        )
+    summary = {
+        "mode": "realistic",
+        "n_perturbed": len(pert_ids),
+        "realistic_seed": sel["realistic_seed"],
+        "bootstrap": {"n": N_BOOT, "seed_base": BOOTSTRAP_SEED + 100},
+        "seglint_version": meta["seglint_version"],
+        "results": results,
+    }
+    tag = f"_{args.tag}" if args.tag else ""
+    (out / f"results_realistic{tag}.json").write_text(
+        json.dumps(summary, indent=2), encoding="utf-8"
+    )
+    lines = [
+        "| Perturbation | Level | Perturbed / originals | Rule (i) | Rule (ii) "
+        "| AUROC [95% CI] | Top-30 share | G005 on perturbed | G005 on originals |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in results:
+        lo, hi = r["auroc_ci95"]
+        lines.append(
+            f"| {r['kind']} | {r['level']} | {r['n_perturbed']} / {r['n_original']} "
+            f"| {_pct(r['detect_rule_i'])} | {_pct(r['detect_rule_ii'])} "
+            f"| {r['auroc']:.2f} [{lo:.2f}, {hi:.2f}] | {_pct(r['top30_perturbed'])} "
+            f"| {_pct(r['g005_on_perturbed'])} | {_pct(r['g005_on_originals'])} |"
+        )
+    text = "\n".join(lines) + "\n"
+    (out / f"results_realistic{tag}.md").write_text(text, encoding="utf-8")
+    print(text)
 
 
 def _pct(x) -> str:
@@ -561,8 +733,14 @@ def main() -> None:
     r = sub.add_parser("run")
     r.add_argument("--out", required=True)
     r.add_argument("--workers", type=int, default=8)
+    r.add_argument("--mode", choices=["paired", "realistic"], default="paired")
+    r.add_argument("--only", help="comma-separated perturbation kinds (default: all)")
+    r.add_argument("--with-baseline", action="store_true", help="re-run the baseline too")
     a = sub.add_parser("analyze")
     a.add_argument("--out", required=True)
+    a.add_argument("--mode", choices=["paired", "realistic"], default="paired")
+    a.add_argument("--only", help="comma-separated perturbation kinds (default: all)")
+    a.add_argument("--tag", help="suffix for the result files")
     a.add_argument("--plots", help="directory for the PNG plots")
     args = p.parse_args()
     {"build": build, "run": run, "analyze": analyze}[args.cmd](args)

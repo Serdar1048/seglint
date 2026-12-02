@@ -156,3 +156,31 @@ def test_auroc_and_budget_helpers():
     assert pb.budget_fraction(np.array([1.0, 1.0, 0.0]), np.array([0.0] * 3), 3) == pytest.approx(
         (2 + 0.25) / 3
     )
+
+
+def _roughness(m) -> float:
+    """perimeter / sqrt(area) of the largest outer contour (the measure G005 uses)."""
+    cs, _ = cv2.findContours(m.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    c = max(cs, key=cv2.contourArea)
+    return cv2.arcLength(c, True) / np.sqrt(m.sum())
+
+
+def _ellipse_with_hole() -> np.ndarray:
+    m = np.zeros((600, 600), np.uint8)
+    cv2.ellipse(m, (300, 300), (200, 140), 20, 0, 360, 1, -1)
+    cv2.circle(m, (300, 300), 20, 0, -1)
+    return m > 0
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_rough_boundary_v2_adds_no_holes_and_roughness_grows_with_level(seed):
+    m = _ellipse_with_hole()
+    assert n_holes(m) == 1
+    values = [_roughness(m)]
+    for level in range(3):
+        out, valid, _ = pb.perturb(m, "rough_boundary", level, np.random.default_rng(seed))
+        assert valid
+        assert n_holes(out) <= n_holes(m)  # the old per-point jitter punched hundreds of holes
+        assert n_components(out) == 1
+        values.append(_roughness(out))
+    assert values == sorted(values) and len(set(values)) == 4
