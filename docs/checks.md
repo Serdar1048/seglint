@@ -939,6 +939,22 @@ G004 6.0%, G005 0.7%, G001/G002/T001/T005/T006 0%.
   a dataset this broad has no extreme area in the relative sense; the absolute T005/T006 cover
   the absurd ends. R001 is meant for datasets with a narrow area distribution.
 - Measured: synthetic recall 6/6 (3 tiny, 3 huge), 0/140 clean flagged, both seeds.
+- **Review (log vs logit scale; measurement only, not applied).** The area fraction lives in
+  [0, 1] but is judged on a log scale, whose upper limit exp(median + k*scale) is unbounded: with a
+  wide spread it passes 100% and the high side can never fire. Not an arithmetic error, but a scale
+  that ignores the upper bound. Logit, log(p / (1 - p)), respects both bounds. Same k = 3.5, same
+  scale floor 0.2, per-class statistics:
+
+  | Data | log (current): range, low/high flags | logit: range, low/high flags |
+  |---|---|---|
+  | ISIC dev, class 1 (n 300; p1 0.7%, median 13.0%, p99 76.8%) | 0.14%-100% (unclipped 1253%), 0/0 | 0.06%-97.4%, 0/0 |
+  | Pet, class 1 pet (n 7367; median 27.5%, max 94.7%) | 3.2%-100% (unclipped 236%), 41/0 | 1.8%-88.7%, 11/8 |
+  | Pet, class 3 border band (n 7367; median 11.4%) | 3.3%-38.8%, 46/3 | 3.1%-34.0%, 34/6 |
+
+  ISIC: R001 is not discriminative on either scale. Lesion size varies too much (0.7%-88% of the
+  image), so no area is extreme relative to this dataset. Pet: logit makes the high side reachable
+  (0 → 8 on class 1) but flags fewer masks in total (41 → 19 on class 1). The scale is left as it
+  is (log) until a decision is made; the probe script is not part of the repository.
 
 ### R002 - centroid position extreme for this dataset (INFO / WARNING)
 - Measures: centroid x and y separately (identity scale, both tails); the larger deviation is
