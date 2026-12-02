@@ -248,7 +248,7 @@ Her kontrolün: kimliği, ne yakaladığı, varsayılan şiddeti, eşiği ve **s
 |---|---|---|---|
 | T001 | Boş maske (yalnız arka plan). Kimi veri setinde meşrudur; `allow_empty_masks` ile kapatılır | sample | WARNING |
 | T002 | Bir split'te hiç görünmeyen veya çok nadir sınıf; sınıf piksel dağılımı özeti | dataset | WARNING |
-| T003 | Çözünürlük aykırıları (medyan ± MAD tabanlı) | dataset | INFO |
+| T003 | Çözünürlük aykırıları (medyan ± MAD tabanlı) — **v0.1: profil kontrolü, varsayılan kapalı** (bilgi olarak veri seti profilinde; `--include-profile-checks`) | dataset | INFO |
 | T004 | Split'ler arası sınıf dağılımı sapması (örn. test'te sınıf oranı train'den çok farklı) | dataset | INFO |
 
 ### 5.3 Geometrik (G) — scope: sample
@@ -258,8 +258,8 @@ Hepsi `SampleRecord.components` üzerinden hesaplanır (ek disk okuması yok).
 | G001 | Sınıf başına aşırı parçalanma: bileşen sayısı `max_components_per_class` üstünde | Sınıf bazlı eşik override edilebilir |
 | G002 | Tek piksel/küçük gürültü (speckle): alan ≤ `max(4, speckle_max_area_frac * H*W)` | |
 | G003 | Bir sınıfın içindeki küçük delikler (`findContours` hiyerarşisi) | INFO |
-| G004 | Maske görüntü kenarına yapışıyor | INFO, kırpılmış nesne olabilir |
-| G005 | Aşırı pürüzlü sınır: `çevre / sqrt(alan)` oranı, aynı sınıfın veri seti medyanına göre robust z-skoru (MAD) `jagged_mad_z` üstünde | Veri setine göreli, mutlak eşik yok |
+| G004 | Maske görüntü kenarına yapışıyor — **v0.1: profil kontrolü, varsayılan kapalı** (Pet'te %69.6; bkz. docs/checks.md) | INFO, kırpılmış nesne olabilir |
+| G005 | Aşırı pürüzlü sınır: `çevre / sqrt(alan)` oranı, aynı sınıfın veri seti medyanına göre robust z-skoru (MAD) `jagged_mad_z` üstünde — **v0.1: deneysel, varsayılan kapalı** (`--experimental`; bozma testinde AUROC 0.49–0.53) | Veri setine göreli, mutlak eşik yok |
 
 ### 5.4 Sızıntı ve tekrar (L) — scope: dataset
 | ID | Ne yakalar | Şiddet |

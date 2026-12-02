@@ -942,7 +942,8 @@ Dev-set flag rates (300 samples, share of samples with at least one finding), by
 Dev-set distributions (class 1, median; p1 / p99): area fraction 13.0% (0.7% / 76.8%),
 centroid x 0.49 (0.33 / 0.63), centroid y 0.50 (0.37 / 0.65), solidity 0.95 (0.75 / 1.00),
 elongation 1.30 (1.02 / 2.30), object count 1 (p99 2). Other checks on the same set: G003 12.0%,
-G004 6.0%, G005 0.7%, G001/G002/T001/T005/T006 0%.
+G004 6.0%, G005 0.7% (both measured while they were still on by default; G004 is now a
+dataset-profile fact and G005 is experimental, both off by default), G001/G002/T001/T005/T006 0%.
 
 ### R001 - area fraction extreme for this dataset (INFO / WARNING)
 - Measures: class area / image area, log scale, both tails. Why it matters: an unusually tiny or
@@ -1038,8 +1039,10 @@ G004 6.0%, G005 0.7%, G001/G002/T001/T005/T006 0%.
     relative tier removes findings only in datasets where holes are the norm (tested with
     synthetic records: 70% of masks with 1-3 px holes gives no INFO, a 45 px hole there still
     does). Synthetic recall 6/6 on both seeds, 0/120 clean flagged.
-- **G004 (border)**: unchanged (no threshold).
-- **G005 (jagged boundary)**: statistic and threshold unchanged (per class median/MAD of
+- **G004 (border)**: unchanged (no threshold) in this step; later moved to the dataset profile,
+  off as a finding by default (commit `7b1f3e4`, see "Dataset profile").
+- **G005 (jagged boundary)**: now experimental, off by default (commit `2e3340f`). Statistic
+  and threshold unchanged (per class median/MAD of
   perimeter/sqrt(area), `jagged_mad_z = 10`, minimum 20 components): it already was the relative
   pattern, with the same MAD = 0 fallback as the R checks (`robust_z`). Only `Issue.data` gained
   `measure`, `value`, `median`, `k`, `stats_source` so reports can print it like the R findings.
@@ -1141,7 +1144,7 @@ sets unless stated otherwise.
   **S007**: only EXIF orientations 5-8 with a matching raw size. **S008**: judged from the file
   format, not from actual compression damage.
 - **T001**: intentional negative samples are flagged unless `allow_empty_masks`. **T002**: rare is
-  relative to pixel share per split. **T003**: dataset-relative, silent when most images share a
+  relative to pixel share per split. **T003** (profile check, off by default): dataset-relative, silent when most images share a
   size by design. **T004**: needs enough samples per split; calibrated on random splits only.
 - **G001**: ISIC flags 0 masks, so its recall is known from injected data only (98 of 98
   injectable). **G002**: it found nothing on real ISIC masks at true resolution (0 of 2594; the
@@ -1150,11 +1153,13 @@ sets unless stated otherwise.
   true-resolution confirmation); a speck smaller than the analysis-grid stride that the grid dropped
   is not found. **G003**: pixel-level pockets of ragged or upsampled masks are common (12.3% of
   ISIC masks), so the INFO level is very frequent; the WARNING tier (share of class area, 0.002)
-  is provisional. **G004**: any contact with the border counts (8.8% of ISIC masks).
+  is provisional. **G004** (profile check, off by default): any contact with the border counts (8.8% of ISIC
+  masks, 69.6% of Oxford-IIIT Pet).
 - **T005/T006/R001-R004**: see "Scope change". R001 flags nothing on ISIC (wide area
   distribution); R002 and R003 list off-centre or concave masks that may be correct; T006 fires on
   genuine close-ups; none of them looks at the image.
-- **G005**: weak on mild roughness and blind to smooth boundary deformation (0% in the v2
+- **G005** (experimental, off by default): weak on mild roughness and blind to smooth boundary
+  deformation (0% in the v2
   perturbation benchmark). Injected boundary noise of 0.5% of the short side is found in
   4.5% of the cases at the default `jagged_mad_z = 10` (13.5% at 7, 36.5% at 5), 1% in 25% (79%
   at 7, 97.5% at 5), 2% in 95.5%, 4% in 98% (200 clean ISIC masks, current code; the older
