@@ -4,10 +4,11 @@ Every check reports something *suspicious*, never a verdict: datasets may use un
 intentional conventions. `score` (0..1) ranks issues in reports. Structural checks describe
 file-level facts, so their score is always 1.0.
 
-Accuracy numbers below come from `tests/test_structural.py` on the synthetic set built by
-`tests/fixtures/make_dataset.py` (seed 0): 62 clean samples and 24 injected ones, 86 in total.
-Per check: recall 100% and 0 false alarms (no S issue on clean samples, no other check id on
-injected ones). These are results on synthetic data; real datasets can behave differently.
+Accuracy numbers for the S checks below come from `tests/test_structural.py` on the synthetic set
+built by `tests/fixtures/make_dataset.py` (seed 0): 62 clean samples and 24 injected ones, 86 in
+total. Per check: recall 100% and 0 false alarms (no S issue on clean samples, no other check id
+on injected ones). The T and G checks (phase 2) are documented in the second part of this file.
+These are results on synthetic data; real datasets can behave differently.
 
 ## Structural (S), scope: sample
 
@@ -82,3 +83,230 @@ None of the S checks has a numeric threshold; all are exact comparisons, so noth
 - False-positive risk: very low; a JPEG mask can still be harmless if it was never classified by
   pixel value, but that is rare.
 - Measured: recall 3/3, 0 false alarms.
+
+---
+
+# Phase 2: statistical (T) and geometric (G) checks
+
+All numbers in this part were measured; where a threshold was chosen, the measurement it came
+from is given next to it. "Synthetic" = `tests/fixtures/make_stat_geo.py` (smooth blobs, exact
+ground truth), "ISIC" = ISIC 2018 Task 1, 2594 image/mask pairs, used as the real-data tuning set
+(aggregate counts only; how to reproduce: `docs/benchmarks.md`). Everything flagged is
+*suspicious*, not wrong; ISIC masks in particular contain many intentional-looking oddities.
+
+## Features and the analysis grid
+
+Pass 1 loads image and mask once and builds a `SampleRecord`: true-size class pixel counts plus,
+per non-background class, 8-connected components with area, bbox, perimeter and holes.
+
+- **Perimeter** is `cv2.arcLength(contour, closed=True)` of the component's outer contour
+  (`CHAIN_APPROX_NONE`; contour points are boundary pixel centres, so a filled w x h rectangle has
+  perimeter `2*((w-1)+(h-1))`; unit-tested in `tests/test_geometric.py`). G005 uses exactly this.
+- **Holes** are 4-connected non-class regions that do not touch the image border (exact pixel
+  area each).
+- **Analysis grid.** When the longer mask side exceeds `analysis_max_side` (default 1024) the
+  mask is downscaled with nearest-neighbour before component analysis; class pixel counts and the
+  structural checks (S003 etc.) stay at true size. Every area limit is a fraction of the grid
+  area, so it does not depend on the scale; the absolute floor of 4 px in G002 is in grid pixels.
+  Consequence: components smaller than the downscale stride can vanish (measured below).
+  `--analysis-max-side 0` disables it. Perimeter ratios are resolution dependent, so G005
+  compares masks on comparable grids.
+- Dataset-scope checks (T002-T004, G005) run in pass 2 over the records only.
+- Multichannel masks without a palette (S006) produce records marked `valid_labels=False`; T/G
+  checks skip them.
+
+**Measured effect of the downscaling on ISIC** (200 random samples, seed 0; images up to
+~4500x6700): full pass 1 with 8 workers 18.5 s without vs 11.4 s with it (1.6x); feature
+extraction alone, 1 process, masks preloaded: 38.2 s vs 15.7 s (2.4x). The rest of pass 1 is
+image decoding and hashing the file, which this does not touch. Cost: with 2x2 px specks injected
+at true resolution, G002 recall is 80/100 with downscaling and 100/100 without (specks smaller
+than the stride can be dropped; specks defined relative to the image area are all found, 100/100).
+
+## Statistical (T)
+
+### T001 - empty mask (WARNING, scope: sample)
+- Catches: a mask with no pixels of any class other than background / `ignore_index`.
+  `allow_empty_masks = true` turns it off; `background_index` (default 0, -1 = none) says which
+  class is background.
+- Threshold: none.
+- False-positive risk: datasets that deliberately contain negative samples (healthy tissue, empty
+  scenes). Use `allow_empty_masks`.
+- Measured: synthetic recall 50/50, 0/1200 clean false alarms (10 seeds); ISIC 0 flagged;
+  injection (mask emptied) 100/100.
+
+### T002 - missing or very rare class per split (WARNING, scope: dataset)
+- Catches: (a) a class present in other splits but with zero pixels in this split; (b) a class
+  whose share of labelled pixels in a split is below `rare_class_pixel_frac`; (c) a class declared
+  in `classes` that never appears. Findings are per split/class, with pseudo sample ids
+  `split:<name>/class:<id>` (or `dataset/class:<id>`). The per-class pixel distribution is in
+  `data` of (b); `seglint stats` prints the full distribution.
+- Threshold: `rare_class_pixel_frac = 3e-4`. Measured on synthetic data: the smallest class share
+  of any clean (split, class) is 1.6e-3, the injected rare class is 3e-5 to 4e-5 (10 seeds); 3e-4
+  is about the geometric mean of the two (7x above the injected, 5x below the smallest clean share). ISIC (binary; lesion share of
+  a split about 0.2) has 0 findings for any value from 1e-4 to 1e-2, so it did not constrain the
+  value.
+- False-positive risk: genuinely rare classes (small objects, rare pathologies) are reported in
+  every split where they stay under the limit; a small split can miss a class by chance. Tune per
+  class with `thresholds.per_class`.
+- Measured: synthetic recall 20/20, 0 false alarms.
+
+### T003 - resolution outliers (INFO, scope: dataset)
+- Catches: images whose log-area or log-aspect-ratio is a robust outlier (median +- MAD):
+  `|z| > resolution_mad_z` **and** at least `resolution_min_rel_dev` away from the median in
+  relative terms. If more than half of the values equal the median (MAD = 0, e.g. all images the
+  same size) the scale falls back to the mean absolute deviation, so a few odd images still
+  stand out and a 40% minority does not.
+- Thresholds: `resolution_mad_z = 5`, `resolution_min_rel_dev = 0.5` (area or aspect ratio at
+  least 1.5x / below 1/1.5 of the median). Measured on ISIC (206 distinct sizes, multimodal,
+  median area 6 megapixels, up to 30): flagged share by `resolution_min_rel_dev` = 0.1: 37.0%,
+  0.25: 3.2%, 0.5: 0.27% (7 images), 1.0: 0.19%; `resolution_mad_z` from 3.5 to 10 changed
+  nothing, the relative-deviation floor decides. Synthetic: clean sizes jitter by up to 21% in
+  area (max `|log(area/median)|` 0.19), injected outliers are 3.8x or smaller (`|log|` >= 1.33).
+  0.5 separates both.
+- False-positive risk: datasets that mix resolutions on purpose; with `rel_dev` < 0.25 a
+  multi-resolution set is flagged wholesale. INFO severity only.
+- Measured: synthetic recall 50/50, 0/1200 clean false alarms; ISIC 0.27% flagged.
+
+### T004 - class distribution drift between splits (INFO, scope: dataset)
+- Catches: a split whose class mix differs from `train` (or, without a `train` split, from the
+  other splits pooled). A split is reported when a Welch z-test on the per-sample class fractions
+  gives `|z| > split_drift_z` for some class **and** the pooled class distributions differ by
+  more than `split_drift_min_tv` in total variation. Splits (or references) with fewer than
+  `min_split_samples` samples are skipped. Pseudo id `split:<name>`.
+- Thresholds from measurement: random 3-way splits of ISIC (no real drift, 300 repetitions per
+  size, a split of `m` samples against the rest) give max z of 8.2 (m=10), 4.9 (m=20), 5.5
+  (m=30), 4.6 (m=50), 3.9 (m=100), 3.0 (m=648); share of repetitions above z=5: 1.7% (m=10), 0%
+  (m=20), 0.3% (m=30), 0% for m>=50. Hence `split_drift_z = 5` and `min_split_samples = 30`.
+  Total variation of the same null splits: p99 0.14 (m=30), 0.036 (m=648);
+  `split_drift_min_tv = 0.03` is only a practical-significance floor (the injected drift has TV
+  about 0.05) and is not derived from the null. Synthetic drifted split: z = 6.6 to 7.1; no
+  clean split flagged.
+- False-positive risk: splits that are small or stratified differently on purpose; datasets where
+  a drift is intended (e.g. test set from another site). INFO severity.
+- Measured: synthetic recall 10/10 (10 seeds), 0 false alarms; ISIC has no splits (calibrated on
+  random splits as described).
+
+## Geometric (G), scope: sample (G005: dataset, see below)
+
+### G001 - fragmented class (WARNING)
+- Catches: more than `max_components_per_class` components (speckles excluded, they are G002)
+  of one class. Overridable per class (`thresholds.per_class`).
+- Threshold: `max_components_per_class = 10`. Measured: ISIC non-speckle components per mask:
+  p99.9 3.4, max 5, so any cap from 5 to 10 flags 0 ISIC masks (cap 3: 0.12%, 2: 0.35%, 1:
+  1.5%); synthetic clean masks have at most 2 components per class, injected ones 11-16. The
+  range 5..10 is flat on both sets; 10 (the spec default) was kept.
+- False-positive risk: datasets of many small instances of a class (cells, crowds). Raise it per
+  class.
+- Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 0 flagged; injection (12
+  disks) 98/98 injectable.
+
+### G002 - speckle noise (WARNING)
+- Catches: components with area <= `max(4, speckle_max_area_frac * grid area)` (grid pixels).
+- Threshold: `speckle_max_area_frac = 1e-4` (spec default). Measured ISIC flag rate by value: 0
+  (only the 4 px floor) 15.3%, 1e-5 15.7%, 3e-5 16.2%, 1e-4 16.4%, 3e-4 16.5%, 1e-3 16.5%. The
+  rate is flat over two orders of magnitude (the specks are tiny), so the value is not
+  critical; 1e-4 kept. Synthetic: clean masks have 0 specks, injected ones 3-6 specks of 1-4 px.
+- False-positive risk: tiny legitimate objects; if the only component of a class is tiny it is
+  still reported. On ISIC about 16% of masks carry stray components, so expect many hits.
+- Measured: synthetic recall 80/80, 0/1200 clean false alarms; ISIC 16.4% flagged; injection
+  (5 specks of 3e-5 of the area) 100/100; 2x2 px specks at true size: 80/100 with the 1024 px
+  analysis grid, 100/100 without.
+
+### G003 - small holes (INFO)
+- Catches: holes inside a class with area <= `small_hole_max_area_frac * grid area`, found via
+  the `findContours` (RETR_CCOMP) hierarchy, exact area from the complement's components.
+- Threshold: `small_hole_max_area_frac = 5e-4`. Measured ISIC flag rate by value: 1e-5 15.8%,
+  1e-4 15.9%, 5e-4 16.0%, 1e-3 16.0%, 5e-3 16.0% (flat). Hole sizes over all 29145 ISIC holes
+  (fraction of image): p99 5e-5, p99.9 3.9e-4, max 0.097; 5e-4 sits just above p99.9, so larger
+  holes (probably real structure) are not "small". Synthetic: clean 0 holes, injected 1-3 holes
+  of 1-4 px.
+- False-positive risk: real holes (ring-shaped objects) and boundary pockets of ragged masks
+  (synthetic jagged masks trigger it in 69 of 80 cases, ISIC 16%). INFO only.
+- Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 16.0%; injection 100/100.
+
+### G004 - mask touches the image border (INFO)
+- Catches: a non-speckle component whose bounding box touches the image edge; score = share of
+  foreground in such components.
+- Threshold: none (any contact counts), so nothing to tune; the measurement is the ISIC rate.
+- False-positive risk: high where objects are routinely cropped (ISIC: 8.8% of masks) or fill the
+  frame; it says "possibly cropped", not "wrong".
+- Measured: synthetic recall 80/80, 0/1200 clean false alarms (clean blobs sit >= 2 px from the
+  border); ISIC 8.8%; injection (disk centred on a border point) 100/100.
+
+### G005 - jagged boundary (WARNING, scope: dataset)
+- Catches: components (speckles excluded) whose `perimeter / sqrt(area)` (perimeter from
+  `cv2.arcLength`) has a robust z-score (median/MAD, per class, over the whole dataset) above
+  `jagged_mad_z`. One finding per sample and class (worst component). Skipped for classes with
+  fewer than 20 components. It is dataset scope (not per sample as in the spec table) because
+  the reference is the dataset median; it still reads records only.
+- Threshold: `jagged_mad_z = 10` (spec default was 3.5). Measured ISIC flagged share by value:
+  3.5: 9.6%, 5: 5.3%, 7: 2.7%, 10: 1.0% (25 masks), 15: 0.2%; the ratio distribution there is
+  wide and right-skewed (median 4.5, p95 9.6, p99 13.7, max 45), so 3.5 would put every tenth
+  mask on the list. Injection recall (per-pixel noise of +-a * short side on the object
+  boundary, 100 clean ISIC masks) by `jagged_mad_z`:
+
+  | amplitude a | z=3.5 | z=5 | z=7 | z=10 |
+  |---|---|---|---|---|
+  | 1% | 100% | 100% | 73% | 16% |
+  | 2% | 100% | 100% | 100% | 97% |
+  | 4% | 100% | 100% | 100% | 100% |
+
+  So 10 finds clearly ragged masks (2% and up) and misses mild roughening (1%); lower values
+  trade a longer list on real data for sensitivity. 10 was chosen to keep the ISIC list around
+  1%. Synthetic: clean components have max robust z 5.5, border-cut blobs 3.2; all 80 jagged
+  ones are above 10.
+- False-positive risk: real objects with intricate outlines (the ratio is shape dependent),
+  and mask resolution (perimeter grows with resolution; masks are compared on the 1024 px
+  analysis grid only if they exceed it).
+- Measured: synthetic recall 80/80, 0/1200 clean false alarms.
+
+## Cross-check summary (synthetic, 10 seeds, 120 clean + 46 injected samples each)
+
+Recall is 100% for every T/G check (acceptance: >= 90%) and none of the 1200 clean samples is
+flagged by any check, i.e. a clean-sample false alarm rate of 0.0% (0/1200). The only cross-flag
+among injected samples: G003 on the jagged ones (69 of 80), a real property of those outlines.
+These counts are for synthetic data with tight clean distributions; the ISIC flag rates are the
+realistic picture of how often each check fires. `tests/test_tg_checks.py` asserts recall >= 90%
+and clean false alarms <= 1% on two seeds.
+
+## ISIC 2018 Task 1 summary (2594 samples, aggregate)
+
+| check | flagged samples | share |
+|---|---|---|
+| G002 speckle | 426 | 16.4% |
+| G003 small holes | 415 | 16.0% |
+| G004 border | 228 | 8.8% |
+| G005 jagged | 25 | 1.0% |
+| T003 resolution | 7 | 0.27% |
+| G001, T001, T002, T004 | 0 | 0% |
+
+Injection recall on 100 samples that no check flagged (modifications in memory, on the analysis
+grid except where noted; T001 and G001-G005 only, T002-T004 cannot be injected on masks alone):
+T001 100%, G001 100% (98 injectable: masks with room for 12 separated disks), G002 100%, G003
+100%, G004 100%, G005 see the table above.
+
+## Parallelism and timing
+
+`--workers N` runs pass 1 in a `ProcessPoolExecutor` (spawn-safe: the worker entry point is a
+module-level function and checks are re-resolved by id in the worker, so only built-in checks run
+in the pool; custom registered checks fall back to serial). Samples are split into contiguous
+chunks and results are consumed in submission order, so output is identical to `--workers 1`
+(`tests/test_parallel.py`, also checked on the 10k run below). Pass 2 runs in the main process.
+
+**10,000 synthetic samples** (`scripts/time_synthetic.py`: 9954 clean + 46 injected PNG pairs of
+about 96x128 px, generated in a temporary directory outside the repository and deleted
+afterwards; `seglint check <dir> --workers N --json ... -q` through the installed console
+script, wall time, after one untimed warm-up run that fills the file cache):
+
+| `--workers` | wall time |
+|---|---|
+| 1 | 46.5 s |
+| 8 | 11.4 s |
+
+That is 4.1x faster; the finding lists of both runs are identical (63 findings). Machine: 20
+logical CPUs (Intel64 Family 6 Model 154), Windows 11 (10.0.26300), Python 3.13.1. With such
+small images the per-sample work is tiny, so process start-up, file I/O and the main-process merge
+limit the speed-up; with large images the compute share is bigger. A first attempt gave 370.8 s
+vs 10.3 s, but other work was running on the machine and the code changed between the two runs;
+that run was discarded and the table is from the repeat. Real-data reference: ISIC, 2594 pairs,
+8 workers, all checks, 162.5 s (large JPEGs dominate: decoding and hashing the files).

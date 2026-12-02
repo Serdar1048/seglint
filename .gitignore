@@ -12,3 +12,6 @@ coverage.xml
 htmlcov/
 seglint-report.html
 .claude/settings.local.json
+
+# benchmark outputs (scripts/benchmark_real.py --out bench_out/<name>)
+bench_out/

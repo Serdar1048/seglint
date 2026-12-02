@@ -84,7 +84,7 @@ def test_fail_on_thresholds_and_json_issues(dataset, tmp_path, flag):
 def test_corrupt_file_reported_as_s004(dataset, tmp_path):
     (dataset / "train" / "images" / "good1.png").write_bytes(b"junk")
     out = tmp_path / "o.json"
-    r = runner.invoke(app, ["check", str(dataset), "--json", str(out)])
+    r = runner.invoke(app, ["check", str(dataset), "--json", str(out), "--select", "S"])
     assert r.exit_code == 1
     rep = json.loads(out.read_text())
     assert [i["check_id"] for i in rep["issues"]] == ["S004"]
@@ -151,7 +151,7 @@ def test_check_on_synthetic_dataset_end_to_end(tmp_path):
     (tmp_path / "classes.json").write_text(json.dumps({str(k): v for k, v in CLASSES.items()}))
     out = tmp_path / "o.json"
     args = ["check", str(tmp_path / "ds"), "--classes", str(tmp_path / "classes.json")]
-    r = runner.invoke(app, [*args, "--json", str(out)])
+    r = runner.invoke(app, [*args, "--select", "S", "--json", str(out)])
     assert r.exit_code == 1, r.output  # ERROR-level issues present
     rep = json.loads(out.read_text())
     assert rep["summary"]["n_samples"] == gt.n_samples

@@ -44,8 +44,9 @@ class Issue:
 class ComponentStat:
     area: int
     bbox: tuple[int, int, int, int]  # x, y, w, h
-    perimeter: float
+    perimeter: float  # cv2.arcLength of the closed outer contour, in analysis-grid pixels
     n_holes: int = 0
+    hole_areas: tuple[int, ...] = ()  # pixel area of each hole (enclosed non-class region)
 
 
 @dataclass
@@ -61,3 +62,14 @@ class SampleRecord:
     sha256: str
     phash: int = 0
     dhash: int = 0
+    # Components are measured on an analysis grid (the mask downscaled with nearest-neighbour when
+    # its longer side exceeds `analysis_max_side`); 0 means "same as height/width".
+    comp_height: int = 0
+    comp_width: int = 0
+    # False for multichannel masks without a palette: pixel counts/components are meaningless.
+    valid_labels: bool = True
+
+    @property
+    def grid_area(self) -> int:
+        """Pixel count of the grid the component areas are expressed in."""
+        return (self.comp_height or self.height) * (self.comp_width or self.width)

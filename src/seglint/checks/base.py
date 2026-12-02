@@ -49,6 +49,8 @@ class Check(Protocol):
 
     def run_dataset(self, ctx: CheckContext, records: list[SampleRecord]) -> list[Issue]: ...
 
+    def run_record(self, ctx: CheckContext, record: SampleRecord) -> list[Issue]: ...
+
 
 class BaseCheck:
     """Convenience base with defaults; subclass and override one of the run_* methods."""
@@ -63,6 +65,11 @@ class BaseCheck:
         return []
 
     def run_dataset(self, ctx: CheckContext, records: list[SampleRecord]) -> list[Issue]:
+        return []
+
+    def run_record(self, ctx: CheckContext, record: SampleRecord) -> list[Issue]:
+        """Per-sample check on the extracted features (no image/mask access). Pass 1, in the
+        worker, after the record is built; only called when the sample loaded completely."""
         return []
 
     def issue(
@@ -110,6 +117,15 @@ def load_builtin_checks() -> None:
         except ModuleNotFoundError as e:
             if e.name != full:
                 raise
+
+
+def checks_by_id(ids: list[str]) -> list[Check]:
+    """Registered checks with exactly these ids (used by worker processes)."""
+    load_builtin_checks()
+    missing = [i for i in ids if i not in _REGISTRY]
+    if missing:
+        raise KeyError(f"checks not registered in this process: {missing}")
+    return [_REGISTRY[i] for i in ids]
 
 
 def _matches(check_id: str, patterns: set[str]) -> bool:

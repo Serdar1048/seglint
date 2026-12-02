@@ -64,3 +64,15 @@ def test_palette_forms_and_errors():
         parse_palette({"1": [1, 2]})
     with pytest.raises(ConfigError):
         parse_palette({"x": [1, 2, 3]})
+
+
+def test_phase2_keys(tmp_path):
+    (tmp_path / "seglint.toml").write_text(
+        "background_index = 2\nanalysis_max_side = 0\n"
+        "[thresholds]\njagged_mad_z = 7.5\nmin_split_samples = 12\n"
+        "small_hole_max_area_frac = 0.001\n"
+    )
+    cfg = load_config(tmp_path)
+    assert cfg.background_index == 2 and cfg.analysis_max_side == 0
+    assert cfg.thresholds.jagged_mad_z == 7.5 and cfg.thresholds.min_split_samples == 12
+    assert cfg.thresholds.small_hole_max_area_frac == 0.001

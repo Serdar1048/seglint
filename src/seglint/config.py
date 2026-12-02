@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,14 @@ class Thresholds:
     speckle_max_area_frac: float = 0.0001
     max_components_per_class: int = 10
     near_dup_hamming: int = 4
-    jagged_mad_z: float = 3.5
+    jagged_mad_z: float = 10.0
+    small_hole_max_area_frac: float = 0.0005
+    rare_class_pixel_frac: float = 0.0003
+    resolution_mad_z: float = 5.0
+    resolution_min_rel_dev: float = 0.5
+    split_drift_z: float = 5.0
+    split_drift_min_tv: float = 0.03
+    min_split_samples: int = 30
     # class id -> overrides of the fields above
     per_class: dict[int, dict[str, Any]] = field(default_factory=dict)
 
@@ -38,6 +45,11 @@ class Config:
     binary: bool = False
     palette: dict[tuple[int, int, int], int] = field(default_factory=dict)
     allow_empty_masks: bool = False
+    # Class id treated as background by T001 and the G checks (-1 = no background class).
+    background_index: int = 0
+    # Component analysis runs on masks downscaled (nearest-neighbour) so the longer side is at
+    # most this many pixels; 0 disables downscaling. Areas stay relative, see docs/checks.md.
+    analysis_max_side: int = 1024
     thresholds: Thresholds = field(default_factory=Thresholds)
 
     @property
@@ -77,7 +89,8 @@ def parse_palette(raw: Any) -> dict[tuple[int, int, int], int]:
 
 def config_from_dict(data: dict[str, Any]) -> Config:
     cfg = Config()
-    known = {"ignore_index", "mask_suffix", "classes", "binary", "allow_empty_masks", "thresholds"}
+    known = {"ignore_index", "mask_suffix", "classes", "binary", "allow_empty_masks", "thresholds",
+             "background_index", "analysis_max_side"}  # fmt: skip
     unknown = set(data) - known
     if unknown:
         raise ConfigError(f"unknown config keys: {', '.join(sorted(unknown))}")
@@ -88,6 +101,10 @@ def config_from_dict(data: dict[str, Any]) -> Config:
             cfg.mask_suffix = str(data["mask_suffix"])
         if "binary" in data:
             cfg.binary = bool(data["binary"])
+        if "background_index" in data:
+            cfg.background_index = int(data["background_index"])
+        if "analysis_max_side" in data:
+            cfg.analysis_max_side = max(0, int(data["analysis_max_side"]))
         if "allow_empty_masks" in data:
             cfg.allow_empty_masks = bool(data["allow_empty_masks"])
     except (TypeError, ValueError) as e:
@@ -96,8 +113,7 @@ def config_from_dict(data: dict[str, Any]) -> Config:
         cfg.classes = parse_classes(data["classes"])
     th = dict(data.get("thresholds", {}))
     per_class = th.pop("per_class", {})
-    t_known = {"speckle_max_area_frac", "max_components_per_class", "near_dup_hamming",
-               "jagged_mad_z"}  # fmt: skip
+    t_known = {f.name for f in fields(Thresholds)} - {"per_class"}
     bad = set(th) - t_known
     if bad:
         raise ConfigError(f"unknown thresholds: {', '.join(sorted(bad))}")

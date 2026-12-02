@@ -73,6 +73,9 @@ def _run(
     experimental: bool,
     config_file: Path | None,
     run_checks: bool,
+    workers: int = 1,
+    background: int | None = None,
+    analysis_max_side: int | None = None,
 ) -> _Run:
     if fmt != "png":
         raise _fail(f"format {fmt!r} is not supported yet (only 'png')")
@@ -84,6 +87,10 @@ def _run(
             cfg.ignore_index = ignore_index
         if binary:
             cfg.binary = True
+        if background is not None:
+            cfg.background_index = background
+        if analysis_max_side is not None:
+            cfg.analysis_max_side = max(0, analysis_max_side)
         if classes is not None:
             raw = json.loads(classes.read_text(encoding="utf-8"))
             cfg.classes = parse_classes(raw)
@@ -96,7 +103,8 @@ def _run(
         raise _fail(f"cannot read input file: {e}") from e
     sel, ign = _split_ids(select), _split_ids(ignore)
     checks = get_checks(sel, ign, experimental) if run_checks else []
-    result = run_pipeline(found.samples, checks, cfg, id_selected("S004", sel, ign) and run_checks)
+    report_s004 = id_selected("S004", sel, ign) and run_checks
+    result = run_pipeline(found.samples, checks, cfg, report_s004, workers=workers)
     return _Run(cfg, found.layout, result)
 
 
@@ -132,7 +140,16 @@ def check(
         str | None, typer.Option("--ignore", help="Comma-separated check ids.")
     ] = None,
     experimental: Annotated[bool, typer.Option("--experimental")] = False,
-    workers: Annotated[int, typer.Option("--workers", help="Reserved; currently serial.")] = 1,
+    workers: Annotated[
+        int, typer.Option("--workers", min=1, help="Worker processes for pass 1 (1 = serial).")
+    ] = 1,
+    background: Annotated[
+        int | None, typer.Option("--background", help="Background class id (-1: none; default 0).")
+    ] = None,
+    analysis_max_side: Annotated[
+        int | None,
+        typer.Option("--analysis-max-side", help="Downscale masks for component analysis (0=off)."),
+    ] = None,
     fail_on: Annotated[str, typer.Option("--fail-on", help="error|warning|info")] = "error",
     report: Annotated[
         Path | None, typer.Option("--report", help="HTML report (later phase).")
@@ -148,7 +165,8 @@ def check(
     except ValueError as e:
         raise _fail(str(e)) from e
     run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
-               palette, select, ignore, experimental, config_file, True)  # fmt: skip
+               palette, select, ignore, experimental, config_file, True, workers, background,
+               analysis_max_side)  # fmt: skip
     res = run.result
     if report is not None:
         err_console.print("[yellow]warning:[/yellow] --report (HTML) is not available yet; ignored")
