@@ -39,7 +39,8 @@ import numpy as np
 from seglint.checks import geometric, statistical
 from seglint.checks.base import CheckContext, get_checks
 from seglint.config import Config, parse_classes
-from seglint.loaders.png_masks import discover, load_mask
+from seglint.hashing import image_hash_set
+from seglint.loaders.png_masks import discover, load_image, load_mask
 from seglint.pipeline import build_record, downscale_mask, run_pipeline
 
 REPO = Path(__file__).resolve().parent.parent
@@ -69,7 +70,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--top", type=int, default=10, help="suspicious samples listed per check")
     p.add_argument("--sweep", action="store_true", help="threshold sensitivity tables")
     p.add_argument("--inject", action="store_true", help="injection-recall experiment")
-    p.add_argument("--inject-n", type=int, default=100, help="injections per type")
+    p.add_argument("--inject-n", type=int, default=200, help="clean samples per check")
     p.add_argument("--time-downscale", type=int, default=0, metavar="N",
                    help="time the first N samples with and without downscaling")  # fmt: skip
     p.add_argument("--seed", type=int, default=0)
@@ -358,60 +359,187 @@ def _inject_task(task):
     return kind, sample.id, rec
 
 
+def _crop(img: np.ndarray, frac: float) -> np.ndarray:
+    h, w = img.shape[:2]
+    dy, dx = max(1, round(frac * h)), max(1, round(frac * w))
+    return cv2.resize(img[dy : h - dy, dx : w - dx], (w, h), interpolation=cv2.INTER_AREA)
+
+
+# duplicate injections: name -> (image modification, transform id a checker should report for B
+# = copy, i.e. the inverse of the one applied; None = identity)
+DUP_KINDS = {
+    "D@jpeg65": lambda im: cv2.cvtColor(
+        cv2.imdecode(
+            cv2.imencode(
+                ".jpg", cv2.cvtColor(im, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 65]
+            )[1],
+            1,
+        ),
+        cv2.COLOR_BGR2RGB,
+    ),
+    "D@mirror": lambda im: im[:, ::-1],
+    "D@rot90": lambda im: np.rot90(im),
+    "D@crop1%": lambda im: _crop(im, 0.01),
+    "D@crop2%": lambda im: _crop(im, 0.02),
+}
+
+
+def _dup_task(task):
+    """Worker: hashes of a modified copy of the sample's image."""
+    sample, kind = task
+    img = load_image(sample.image_path)
+    mod = np.ascontiguousarray(DUP_KINDS[kind](img))
+    ph, dh, variants = image_hash_set(mod)
+    return kind, sample.id, (ph, dh, variants)
+
+
+def _pool(unflagged: list[str], n: int, rng) -> list[str]:
+    return [unflagged[i] for i in rng.permutation(len(unflagged))[:n]]
+
+
 def injection_experiment(samples, records, issues, cfg: Config, args) -> dict:
-    flagged = {i.sample_id for i in issues if i.check_id in TG_CHECKS or i.check_id.startswith("S")}
+    """Known problems injected in memory into `inject_n` clean samples per check.
+
+    "Clean" is per check: a random sample (fixed seed) of the masks that this check does not flag
+    on the real data. `other_checks_on_pool` lists the share of the same samples that OTHER checks
+    flag without any injection (flag rates on the clean pool).
+    """
     by_id = {s.id: s for s in samples}
-    clean = [r.sample_id for r in records if r.sample_id not in flagged]
+    rec_by_id = {r.sample_id: r for r in records}
+    ids_of: dict[str, set[str]] = {}
+    for i in issues:
+        ids_of.setdefault(i.check_id, set()).add(i.sample_id)
+        if "sample_b" in i.data:
+            ids_of[i.check_id].add(i.data["sample_b"])
     rng = np.random.default_rng(args.seed)
-    n = min(args.inject_n, len(clean))
-    chosen = [clean[i] for i in rng.permutation(len(clean))[:n]]
-    g5 = ["G005@0.01", "G005@0.02", "G005@0.04"]
+    all_ids = [r.sample_id for r in records]
+
+    def unflagged(*checks: str) -> list[str]:
+        bad = set().union(*(ids_of.get(c, set()) for c in checks)) if checks else set()
+        return [s for s in all_ids if s not in bad]
+
+    target = {"T001": "T001", "G001": "G001", "G002": "G002", "G002px": "G002", "G003": "G003",
+              "G004": "G004", "G005": "G005", "S003": "S003"}  # fmt: skip
+    pools = {c: _pool(unflagged(c), args.inject_n, rng) for c in sorted(set(target.values()))}
+    pools["L"] = _pool(unflagged("L001", "L002", "L003", "L004"), args.inject_n, rng)
+    n_pool = {k: len(v) for k, v in pools.items()}
+    g5 = ["G005@0.005", "G005@0.01", "G005@0.02", "G005@0.04"]
     kinds = ["T001", "G001", "G002", "G002px", "G003", "G004", *g5]
     work_side = cfg.analysis_max_side or 1024
     cfg_off = dataclasses.replace(cfg, analysis_max_side=0)
     tasks = [
-        (by_id[sid], k, int(rng.integers(2**31)), cfg, work_side) for k in kinds for sid in chosen
+        (by_id[sid], k, int(rng.integers(2**31)), cfg, work_side)
+        for k in kinds
+        for sid in pools[target[k.split("@")[0]]]
     ]
     off_tasks = [(t[0], "G002px", t[2], cfg_off, work_side) for t in tasks if t[1] == "G002px"]
+    dup_tasks = [(by_id[sid], k) for k in DUP_KINDS for sid in pools["L"]]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         done = list(pool.map(_inject_task, tasks, chunksize=4))
         done_off = list(pool.map(_inject_task, off_tasks, chunksize=4))
+        dup_done = list(pool.map(_dup_task, dup_tasks, chunksize=4))
     base = {r.sample_id: i for i, r in enumerate(records)}
     ctx = CheckContext(cfg)
     ctx_off = CheckContext(cfg_off)
     checks = {c.id: c for c in get_checks(select=["T001", "G"])}
     results: dict = {}
+    cross: dict[str, dict[str, int]] = {}
 
-    def evaluate(rows, label, target, the_ctx):
+    def evaluate(rows, label, target_id, the_ctx):
         hit = tried = 0
+        other: dict[str, int] = {}
         for _kind, sid, rec in rows:
             if rec is None:
                 continue
             tried += 1
-            if checks[target].scope == "dataset":
+            if checks[target_id].scope == "dataset":
                 recs = list(records)
                 recs[base[sid]] = rec
-                got = checks[target].run_dataset(the_ctx, recs)
+                got = checks[target_id].run_dataset(the_ctx, recs)
                 hit += any(i.sample_id == sid for i in got)
             else:
-                hit += bool(checks[target].run_record(the_ctx, rec))
+                hit += bool(checks[target_id].run_record(the_ctx, rec))
+            for cid, chk in checks.items():  # other record-level checks on the injected record
+                if cid != target_id and chk.scope == "sample" and chk.run_record(the_ctx, rec):
+                    other[cid] = other.get(cid, 0) + 1
         results[label] = {
             "injected": tried,
             "skipped_no_room": len(rows) - tried,
             "flagged": hit,
             "recall": round(hit / tried, 4) if tried else None,
         }
+        if other:
+            results[label]["other_checks_also_fired"] = dict(sorted(other.items()))
+        cross[label] = other
 
     for k in kinds:
         if k.startswith("G005"):  # recall depends on the threshold: report several
-            for z in (3.5, 5, 7, 10):
+            for z in (5, 7, 10):
                 th = dataclasses.replace(cfg.thresholds, jagged_mad_z=z)
                 zctx = CheckContext(dataclasses.replace(cfg, thresholds=th))
                 evaluate([r for r in done if r[0] == k], f"{k}/jagged_mad_z={z}", "G005", zctx)
         else:
             evaluate([r for r in done if r[0] == k], k, k[:4], ctx)
     evaluate(done_off, "G002px_no_downscale", "G002", ctx_off)
-    results["_baseline"] = {"clean_samples_available": len(clean), "used": n}
+
+    # S003: the mask is resized to half size (the image keeps its size)
+    s3 = get_checks(select=["S003"])[0]
+    hit = 0
+    for sid in pools["S003"]:
+        r = rec_by_id[sid]
+        small = np.zeros((max(1, r.height // 2), max(1, r.width // 2)), np.uint8)
+        hit += bool(
+            s3.run_sample(ctx, by_id[sid], np.zeros((r.height, r.width, 3), np.uint8), small)
+        )
+    n_s3 = max(len(pools["S003"]), 1)
+    results["S003_mask_half_size"] = {
+        "injected": len(pools["S003"]), "flagged": hit, "recall": round(hit / n_s3, 4),
+    }  # fmt: skip
+
+    # duplicates: every record of the real data is put in "train", the copies in "test"
+    l_checks = {c.id: c for c in get_checks(select=["L"])}
+    expected_t = {"D@jpeg65": 0, "D@mirror": 1, "D@rot90": 5, "D@crop1%": 0, "D@crop2%": 0}
+    for k in DUP_KINDS:
+        recs = [dataclasses.replace(r, split="train") for r in records]
+        copies = {}
+        for kind, sid, (ph, dh, variants) in dup_done:
+            if kind != k:
+                continue
+            o = rec_by_id[sid]
+            cid = f"zcopy::{sid}"  # sorts after the original: A = original, B = copy
+            copies[sid] = cid
+            recs.append(
+                dataclasses.replace(
+                    o, sample_id=cid, split="test", sha256=f"copy-{sid}",
+                    phash=ph, dhash=dh, hash_variants=variants,
+                )
+            )  # fmt: skip
+        cctx = CheckContext(cfg)
+        got = {}
+        for cid in ("L002", "L003"):
+            for i in l_checks[cid].run_dataset(cctx, recs):
+                got[(i.data["sample_a"], i.data["sample_b"])] = i
+        found = [got.get((sid, c)) for sid, c in copies.items()]
+        hits = [i for i in found if i is not None]
+        results[k] = {
+            "injected": len(copies),
+            "flagged_as_L003": len(hits),
+            "recall": round(len(hits) / max(len(copies), 1), 4),
+            "tier_near_identical": sum(i.data["tier"] == "near_identical" for i in hits),
+            "transform_as_expected": sum(i.data["transform_id"] == expected_t[k] for i in hits),
+            "other_pairs_in_dataset": len(got) - len(hits),
+        }
+    # share of the clean pools that OTHER checks flag without injection
+    pool_flags = {}
+    for name, pool_ids in pools.items():
+        s = set(pool_ids)
+        pool_flags[name] = {
+            c: round(len(s & v) / len(s), 4)
+            for c, v in sorted(ids_of.items())
+            if len(s & v) and c != name
+        }
+    results["_clean_pool_flag_rates"] = pool_flags
+    results["_baseline"] = {"pool_sizes": n_pool, "samples": len(records)}
     return results
 
 

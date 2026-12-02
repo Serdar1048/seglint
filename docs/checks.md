@@ -420,6 +420,50 @@ The low rank correlation is intended: the old order was a hole count, the new on
 Reviewer lists (`--review-checks`) are sorted by severity, then score, then id, and by default
 show only the top 30 rows (`--review-limit N`, `--review-all` for the whole list).
 
+## Injection recall on ISIC, second measurement (after the G002/G003/G005/L changes)
+
+`scripts/benchmark_real.py --inject --inject-n 200 --seed 0` (fixed seed, in memory, nothing is
+written). For every check the "clean" pool is 200 random ISIC samples that this check does not
+flag on the real data. Mask injections are made on the 1024 px analysis grid (the 2x2 px speck
+test at true size); duplicate injections modify the full-size image (the image hashes are
+computed from the modified copy; the originals keep their real record). Duplicates: the copy is
+placed in split "test", all real samples in "train", so a hit is an L003 pair of (original, copy);
+"tier" = share of those pairs in the near-identical tier; "transform" = share whose recorded
+transform is the one expected.
+
+| injection | check | injected | found | recall | notes |
+|---|---|---|---|---|---|
+| empty mask | T001 | 200 | 200 | 100% | |
+| 12 separate disks | G001 | 196 | 196 | 100% | 4 masks without room |
+| 5 specks of 3e-5 of the area | G002 | 200 | 200 | 100% | |
+| 5 specks of 2x2 px at true size | G002 | 200 | 180 | 90% | 200/200 with the analysis grid off; the 20 misses are specks smaller than the grid stride |
+| 3 holes of 1.5e-4 of the area | G003 | 200 | 200 | 100% | |
+| disk on a border point | G004 | 200 | 200 | 100% | |
+| boundary noise 0.5% of the short side | G005 | 200 | 73 / 27 / 9 | 36.5% / 13.5% / 4.5% | `jagged_mad_z` 5 / 7 / 10 |
+| boundary noise 1% | G005 | 200 | 195 / 158 / 50 | 97.5% / 79% / 25% | 5 / 7 / 10 |
+| boundary noise 2% | G005 | 200 | 198 / 196 / 191 | 99% / 98% / 95.5% | 5 / 7 / 10 |
+| boundary noise 4% | G005 | 200 | 199 / 197 / 196 | 99.5% / 98.5% / 98% | 5 / 7 / 10 |
+| mask at half size | S003 | 200 | 200 | 100% | unit-level: the check is called with the image shape and the resized mask |
+| duplicate, JPEG q65 | L003 | 200 | 200 | 100% | 199 near-identical; transform 200/200 |
+| duplicate, mirrored | L003 | 200 | 200 | 100% | 200 near-identical; transform 200/200 |
+| duplicate, rotated 90 | L003 | 200 | 200 | 100% | 200 near-identical; transform 200/200 |
+| duplicate, crop 1% per side | L003 | 200 | 192 | 96% | 164 near-identical; transform 192/192 |
+| duplicate, crop 2% per side | L003 | 200 | 148 | 74% | 72 near-identical; transform 148/148 |
+
+The default `jagged_mad_z` is 10: it finds 2% and 4% roughening (95.5%, 98%) but only a quarter of
+1% and almost nothing of 0.5%. Lower values find more and lengthen the real-data list (see G005).
+Crop-robustness stays a limitation: 2% per side is found in 74%, and only 72 of the 148 found copies reach the
+near-identical tier; deferred to v0.2.
+
+**Which checks fire on clean samples (no injection).** The pools are clean for their own check by
+construction; the share of the same 200 samples that OTHER checks flag on the real data (flag
+rates, not false-alarm rates: the findings may be correct): G003 8-16% (it is the most frequent
+finding, 12.3% of ISIC overall), G004 7-11.5%, G005 0.5-2.5%, L002 1-3.5% (pairs), L004 1-1.5%,
+T003 0.5%; T001, G001, S003 never. Cross-firing of injections (other record-level checks that also
+fire on the injected mask): the boundary-noise injection makes isolated pixels, so G002 and G003
+fire on all 200 of those masks (and G004 on 14-21%); the specks / holes / disks injections fire
+G003 or G002 on 4-18% of the samples, which mirrors the pool rates above.
+
 ## Cross-check summary (synthetic, 10 seeds, 120 clean + 46 injected samples each)
 
 Recall is 100% for every T/G check (acceptance: >= 90%) and none of the 1200 clean samples is
@@ -438,8 +482,8 @@ and clean false alarms <= 1% on two seeds.
 | G004 border | 228 | 8.8% |
 | G005 jagged | 27 (was 25 before the largest-component rule) | 1.0% |
 | L001 identical files | 0 groups | 0% |
-| L002 near-duplicate pairs (no splits) | 48 pairs over 81 images | 3.1% of images |
-| L004 duplicate pairs with inconsistent masks (IoU < 0.9) | 38 of those 48 pairs | - |
+| L002 near-duplicate pairs (no splits) | 48 pairs over 81 images: 17 near-identical (WARNING), 31 similar (INFO) | 3.1% of images |
+| L004 near-identical pairs with different masks | 10 of the 17 (0 WARNING, IoU < 0.5; 10 INFO, IoU 0.5-0.9) | - |
 | T003 resolution | 7 | 0.27% |
 | G001, T001, T002, T004 | 0 | 0% |
 
@@ -517,12 +561,15 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
   `near_dup_dhash_hamming`, not byte-identical (those are L001), also after mirroring or
   rotating one image (dihedral search, below). A pair is "across" when both samples have a split
   and the splits differ.
+- **Two tiers** (provisional, see "Near-duplicate tiers" below). A pair inside the tight
+  limits is `near_identical` (L002 WARNING, L003 ERROR); a pair that only passes the looser
+  limits is `similar` (L002 INFO, L003 WARNING). `Issue.data["tier"]` carries the tier.
 - **One finding per unordered pair** (not per sample). Primary `sample_id` = the lexicographically
   smaller id (A), `Issue.split` = A's split, B is in the data. `Issue.data` keys (L002, L003 and
   L004 share them): `sample_a`, `sample_b`, `split_a`, `split_b`, `phash_distance`,
   `dhash_distance`, `transform` (name) and `transform_id` (0-7: identity, flipH, flipV, rot90,
   rot180, rot270, transpose, antitranspose) = the transform to apply to image or mask B to align
-  it with A (rot90 = `numpy.rot90`), `exact` (always false for L002/L003). Score = 1 - pHash
+  it with A (rot90 = `numpy.rot90`), `exact` (always false for L002/L003), `tier` (`near_identical` or `similar`). Score = 1 - pHash
   distance / (limit + 1). L001 stays one finding per sample (`duplicates`, `n_duplicates`).
 - Thresholds (provisional):
 
@@ -532,6 +579,8 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
   | `near_dup_dhash_hamming` (same orientation) | not existing | 8 |
   | `near_dup_dihedral_hamming` (mirrored/rotated match) | not existing | 4 |
   | `near_dup_dihedral_dhash_hamming` (mirrored/rotated match) | not existing | 4 |
+  | `near_identical_hamming` / `near_identical_dhash_hamming` (tight tier) | not existing | 4 / 4 |
+  | `near_identical_dihedral_hamming` / `..._dhash_hamming` (tight tier, mirrored/rotated) | not existing | 2 / 4 |
 
 - Measurements behind the unmodified-orientation limits.
   1. *Unrelated baseline, ISIC.* Distance from every image to its nearest other image. pHash:
@@ -606,6 +655,65 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
   an L002 list is expected, not an error. L003 is an ERROR because train/test overlap inflates
   scores, but the pair may be intentional.
 
+### Near-duplicate tiers (PROVISIONAL)
+The author looked at some of the ISIC pairs by eye (anecdotal, no systematic review) and saw two
+kinds: the same photo (re-processed), and "very similar, not the same". The pairs are therefore
+split into two tiers by the hash distances; the limits below come from the measurements, not
+from those few looks.
+
+**ISIC distances of the 48 pairs** (identity = original orientation, 41 pairs; dihedral =
+mirrored/rotated match, 7 pairs; pHash distances are even numbers):
+
+| | pHash min / p25 / median / p75 / p90 / max | pHash histogram | dHash min / p25 / median / p75 / p90 / max | dHash histogram (0..8) |
+|---|---|---|---|---|
+| identity (41) | 0 / 2 / 4 / 6 / 6 / 6 | 0: 4, 2: 11, 4: 9, 6: 17 | 0 / 2 / 5 / 6 / 8 / 8 | 3, 4, 5, 5, 2, 6, 6, 3, 7 |
+| dihedral (7) | 0 / 4 / 4 / 4 / 4 / 4 | 0: 1, 4: 6 | 2 / 3 / 3 / 4 / 4 / 4 | 2: 1, 3: 3, 4: 3 |
+
+**Candidate tight limits** (pHash / dHash). Recall = share of lightly modified copies of 150 real
+ISIC images (resize 0.75 and 0.5, JPEG 65 and 30, brightness, contrast, noise; 1050 copies) that
+stay inside; ISIC = how many of the 41 identity / 7 dihedral pairs stay inside; coincidence =
+mirrored/rotated best matches among unrelated ISIC image pairs (all 3.36 million pairs x 7
+transforms), per million comparisons:
+
+| limits | 2/2 | 2/3 | 2/4 | 4/4 | 4/6 | 6/8 (loose) |
+|---|---|---|---|---|---|---|
+| recall, real copies | 88% | 93% | 97% | 98% | 99% | 100% |
+| recall, 1% crop | 35% | 43% | 51% | 75% | 82% | 95% |
+| ISIC identity pairs inside (of 41) | 10 | 11 | 12 | 16 | 23 | 41 |
+| ISIC dihedral pairs inside (of 7) | 1 | 1 | 1 | 7 | 7 | 7 |
+| coincidences, mirrored/rotated (pairs; per million) | 1; 0.04 | 1; 0.04 | 1; 0.04 | 7; 0.30 | 17; 0.72 | 90; 3.8 |
+
+Synthetic copies (5 seeds; resize, JPEG, brightness, noise, flip, rot90, rot180, mirrored+rotated):
+100% inside 4/4 for every kind; inside the 2/x limits noise copies reach 98%, all other kinds 100%. In 10,000
+synthetic unrelated images there were 0 mirrored/rotated matches at any of these limits.
+
+**Choice (provisional).** Tight tier for the original orientation: pHash <= 4 and dHash <= 4
+(98% of modified real copies, 100% synthetic; 16 of the 41 ISIC identity pairs). Tight tier for
+a mirrored/rotated match: pHash <= 2 and dHash <= 4 (97% recall; the coincidence rate at 4/4 is
+7x that at 2/4, with 7 more chances for a chance match this tier must be stricter; 1 of the 7
+ISIC dihedral pairs). The loose limits (6/8 and 4/4) are unchanged and define "similar".
+Everything else of the two tiers is a judgement call; there is no gap in the data.
+
+**ISIC result.** 48 pairs: 17 near-identical (16 identity + 1 dihedral), 31 similar (25 + 6);
+L002 gives 17 WARNING and 31 INFO. The 5 pairs with the lowest mask IoU (0.30-0.41) all fall in
+the similar tier.
+
+### Are the dihedral ISIC matches real copies? (numbers, no verdict)
+- 7 pairs; 5 of the 7 involve the same image (ISIC_0010356), two more images appear twice.
+  Such a hub is what a generic image (a dark blob centred on a light field) does under any
+  symmetry.
+- Matched transform maximises the mask IoU in 5 of 7 pairs (71%) and the 64x64 image
+  correlation in 6 of 7 (86%); for the 41 identity pairs it is 93% and 100%.
+- Image correlation at the matched transform: dihedral pairs 0.74-0.85 (mean 0.81), identity
+  pairs median 0.97 (min 0.64). For 20,000 random ISIC pairs the best of the 8 transforms has
+  p90 0.62 and p99 0.81, so the dihedral pairs sit at the top 1% of chance, the identity pairs far
+  above it.
+- Mask IoU at the matched transform: dihedral mean 0.59, median 0.66 (n=7); identity mean 0.75,
+  median 0.82 (n=41). The rot180 pair with IoU 0.359 has its best IoU under rot90 (0.362), i.e.
+  the masks agree under no transform; by the author's eye it shows two different lesions.
+- Reading: most or all dihedral matches in ISIC are probably coincidences of similar-looking
+  images; this cannot be proven from hashes. That is why the dihedral limits are tighter.
+
 ### ISIC result (suspicious pairs, aggregate)
 ISIC has no splits, so the search is split independent. **L001: 0 groups** (no identical
 files). **Near-duplicate pairs: 48 pairs over 81 images (3.1% of all images)** with the final
@@ -614,38 +722,49 @@ is no split. The pair list for manual review (ids, transform, distances, mask Io
 `bench_out/isic/near_duplicate_pairs_iou.csv`; whether a pair is a real duplicate has to be
 decided by looking at it.
 
-## L004 - duplicate pair with inconsistent masks (WARNING)
+## L004 - duplicate pair with different masks (WARNING below IoU 0.5, INFO below 0.9)
 - Catches: for every byte-identical pair (L001; each group member against the group's smallest id)
-  and every near-duplicate pair (L002/L003), the masks disagree. Both masks are sampled with
-  nearest neighbour at the centres of a common 128x128 grid (so different sizes compare; kept in
-  the record as a zlib-compressed thumbnail, a few hundred bytes), mask B is aligned with A by
-  the pair's transform, and IoU is computed over the foreground: **IoU = sum over foreground
-  classes of |A and B| / sum of |A or B|**, foreground = every class except the background and
-  the ignore class (for one foreground class, e.g. binary masks, the ordinary IoU; the per-class
-  IoUs are in `data.class_iou`). Pairs where neither mask has foreground are skipped (T001's job).
-  Score = 1 - IoU. Same pair keys as L002/L003 plus `iou`, `class_iou`, `iou_threshold`.
-- Threshold (provisional): `mask_iou_min` old 0.8 (proposed) -> **0.9**. Measured on ISIC: IoU of
-  all 48 near-duplicate pairs: min 0.30, p5 0.37, p10 0.44, p25 0.57, **median 0.78**, p75 0.89,
-  p90 0.94, max 1.00; pairs below 0.5 / 0.6 / 0.7 / 0.8 / 0.9: 7 / 13 / 19 / 25 / 38; histogram
-  (0.2-0.4, 0.4-0.6, 0.6-0.8, 0.8-0.9, 0.9-1.0): 3 / 10 / 12 / 13 / 10. There is no gap in the
-  distribution. Two pairs judged by hand: the pair the user calls clearly different
-  (ISIC_0000519 / ISIC_0011295; pHash 0, dHash 1, identity) has **IoU 0.859** (full-resolution
-  nearest-neighbour IoU 0.858); the pair judged similar (ISIC_0012290 / ISIC_0013594; pHash 0,
-  dHash 0) has **IoU 0.998**. At 0.8 the first would not be flagged; any value in (0.86, 0.998)
-  separates the two, 0.9 was taken (round, between them). Consequence: 38 of the 48 ISIC pairs
-  (79%) are flagged, i.e. real duplicates in ISIC are very often annotated differently; with only
-  two labelled pairs the value is a guess and stays provisional. Thumbnail vs full-resolution
-  IoU over 41 pairs: mean absolute difference 0.0025, max 0.0099.
+  and every **near-identical-tier** pair (L002/L003; "similar"-tier pairs are not examined, a
+  merely similar image has no reason to share a mask), the masks disagree. Both masks are sampled
+  with nearest neighbour at the centres of a common 128x128 grid (so different sizes compare;
+  kept in the record as a zlib-compressed thumbnail, a few hundred bytes), mask B is aligned with
+  A by the pair's transform, and IoU is computed over the foreground: **IoU = sum over foreground
+  classes of |A and B| / sum of |A or B|**, foreground = every class except the background and the
+  ignore class (for one foreground class, e.g. binary masks, the ordinary IoU; per-class IoUs are
+  in `data.class_iou`). Pairs where neither mask has foreground are skipped (T001's job).
+  Score = 1 - IoU. Same pair keys as L002/L003 plus `iou`, `class_iou`, `iou_warn`, `iou_info`
+  and `iou_threshold` (= `iou_info`, kept for the report).
+- Thresholds (provisional):
+
+  | threshold | history | now |
+  |---|---|---|
+  | `mask_iou_min` (single threshold, WARNING) | 0.8 proposed, then 0.9 | removed |
+  | `mask_iou_warn` (IoU below: WARNING) | not existing | 0.5 |
+  | `mask_iou_info` (IoU from `mask_iou_warn` to here: INFO; above: nothing) | not existing | 0.9 |
+
+  **Why the single 0.9 was dropped.** It rested on the author's eyeball check of two pairs
+  (anecdotal): a pair seen as different had IoU 0.859, a pair seen as the same 0.998; any value
+  between them separates two points, which is no evidence about the distribution. The ISIC
+  distribution has no gap: over the 48 pairs IoU min 0.30, p25 0.57, median 0.78, p75 0.89, max
+  1.00; pairs below 0.5 / 0.6 / 0.7 / 0.8 / 0.9: 7 / 13 / 19 / 25 / 38. A single 0.9 flagged 38
+  of 48 pairs as WARNING. The tier split removed most of that: all 7 pairs below 0.5 belong to the
+  similar tier (the lowest near-identical IoU is 0.52), i.e. they are probably different lesions,
+  and are no longer examined. Tiers: below 0.5 the masks hardly overlap (WARNING); 0.5-0.9 they
+  overlap but outlines differ, as annotators do (INFO); the 0.5 and 0.9 are round numbers,
+  provisional.
+- ISIC result: L004 examines 17 near-identical pairs; 10 findings, **0 WARNING, 10 INFO**
+  (IoU min 0.52, median 0.76, max 0.89); 7 pairs have IoU >= 0.9 and give nothing. For the
+  31 similar-tier pairs (not examined) the IoU median is 0.73. Thumbnail vs full-resolution IoU
+  over 41 identity pairs: mean absolute difference 0.0025, max 0.0099.
 - Synthetic analogues (no ISIC image is a fixture): consistent pair (identical, JPEG,
   brightness, noise, flip, rot90, rot180, transpose with the mask transformed alike) IoU 1.000;
-  inconsistent pair (same image, another mask) IoU ~0; the dihedral alignment is unit-tested for
-  all 7 transforms. 3 seeds in the test: recall 100% of the inconsistent pairs, 0/150 clean
-  false alarms. Pairs that legitimately differ in frame or resolution are reported too: a
-  3%-per-side crop (IoU min 0.73, median 0.83) and a 0.75x resize of a tiny 96x128 mask (min
-  0.85, median 0.92), so on small-image datasets a resized or cropped duplicate can be reported
-  (the tests list them as "allowed", not as expected).
-- False-positive risk: a duplicate whose mask is legitimately in another frame (cropped,
-  resized with a different crop), annotators who outline the same object differently (ISIC).
+  inconsistent pair (same image, another mask) IoU ~0 -> WARNING; the dihedral alignment is
+  unit-tested for all 7 transforms. 3 seeds in the test: recall 100% of the inconsistent pairs,
+  0/150 clean false alarms. Pairs that legitimately differ in frame or resolution can be reported
+  (INFO): a 3%-per-side crop (IoU min 0.73, median 0.83) and a 0.75x resize of a tiny 96x128 mask
+  (min 0.85, median 0.92); the tests list them as "allowed", not as expected.
+- False-positive risk: a duplicate whose mask is legitimately in another frame (cropped, resized
+  with a different crop), annotators who outline the same object differently (ISIC).
 
 ## COCO input (`--format coco --coco-json FILE [--images DIR]`)
 - `seglint/loaders/coco.py`. Each COCO image becomes a sample whose mask is rasterized from its
@@ -686,15 +805,15 @@ sets unless stated otherwise.
 - **G001**: ISIC flags 0 masks, so its recall is known from injected data only (98 of 98
   injectable). **G002**: it found nothing on real ISIC masks at true resolution (0 of 2594; the
   earlier 16% was a downscaling artifact), so its recall is measured only on injected data:
-  100/100 for 5 specks of 3e-5 of the area, and 89/100 for 2x2 px specks (80/100 before the true-
-  resolution confirmation); a speck smaller than the analysis-grid stride that the grid dropped
+  200/200 for 5 specks of 3e-5 of the area, and 180/200 (90%) for 2x2 px specks (80/100 before the
+  true-resolution confirmation); a speck smaller than the analysis-grid stride that the grid dropped
   is not found. **G003**: pixel-level pockets of ragged or upsampled masks are common (12.3% of
   ISIC masks), so the INFO level is very frequent; the WARNING tier (share of class area, 0.002)
   is provisional. **G004**: any contact with the border counts (8.8% of ISIC masks).
-- **G005**: weak on mild roughness. Injected boundary noise of 1% of the short side is found in
-  26% of the cases at the default `jagged_mad_z = 10` (82% at 7, 100% at 5 and 3.5); 2% in 99%
-  (100% at 7 and below); 4% in 100% (re-measured with the current code on 100 clean ISIC masks;
-  before the largest-component rule: 16% / 73% / 97%). Lower thresholds find more but lengthen
+- **G005**: weak on mild roughness. Injected boundary noise of 0.5% of the short side is found in
+  4.5% of the cases at the default `jagged_mad_z = 10` (13.5% at 7, 36.5% at 5), 1% in 25% (79%
+  at 7, 97.5% at 5), 2% in 95.5%, 4% in 98% (200 clean ISIC masks, current code; the older
+  100-mask run before the largest-component rule gave 16% / 73% / 97% for 1%). Lower thresholds find more but lengthen
   the real-data list (3.5: 9.6% of ISIC masks, 10: 1.0%). It also overlaps G003 (26 of 27) and is
   not an independent signal.
 - **L001**: byte equality only; the same picture re-saved differently is L002's job.
@@ -706,8 +825,8 @@ sets unless stated otherwise.
   produce all their pairs.
 - **L004**: only meaningful for pairs that L001-L003 found; compares masks on a 128x128 grid, so
   thin structures are coarse, and masks of a cropped or differently scaled duplicate can differ
-  legitimately (3% crop: IoU min 0.73; 0.75x resize of a tiny mask: min 0.85). The threshold 0.9
-  rests on two hand-judged pairs plus the ISIC distribution (median 0.78) and is provisional.
+  legitimately (3% crop: IoU min 0.73; 0.75x resize of a tiny mask: min 0.85). The IoU tiers (0.5 /
+  0.9) rest on the ISIC distribution (median 0.78), not on labelled pairs, and are provisional.
 - **COCO input**: crowd regions become ignore pixels, bbox-only annotations are skipped,
   overlapping instances of different classes keep the smaller object; compressed RLE needs
   pycocotools.

@@ -143,3 +143,31 @@ def test_dihedral_banded_index_equals_brute_force(seed, k):
     got = find_near_pairs_dihedral(hs, variants, k)
     assert got == brute_force_dihedral(hs, variants, k)
     assert any(t > 0 for _, _, t, _ in got) or k == 0
+
+
+@pytest.mark.parametrize("shape", [(5, 7), (5, 7, 3), (6, 4, 1)])
+def test_apply_dihedral_on_hxwxc_arrays_moves_only_the_first_two_axes(shape):
+    from seglint.hashing import DIHEDRAL_INVERSE, apply_dihedral
+
+    rng = np.random.default_rng(0)
+    a = rng.integers(0, 256, shape, dtype=np.uint8)
+    seen = set()
+    for t in range(8):
+        b = apply_dihedral(a, t)
+        # the channel axis is never touched: every pixel keeps its channel values
+        assert b.shape[2:] == a.shape[2:]
+        if t in (3, 5, 6, 7):
+            assert b.shape[:2] == a.shape[:2][::-1]
+        else:
+            assert b.shape == a.shape
+        # per-channel application gives the same result as on the whole array
+        if a.ndim == 3:
+            per = np.dstack([apply_dihedral(a[..., c], t) for c in range(a.shape[2])])
+            assert np.array_equal(b, per), t
+        back = apply_dihedral(np.ascontiguousarray(b), DIHEDRAL_INVERSE[t])
+        assert np.array_equal(back, a), t  # the inverse maps back
+        seen.add(np.ascontiguousarray(b).tobytes())
+    assert len(seen) == 8  # eight distinct results
+    # known values: transpose swaps rows and columns, antitranspose mirrors along the other diagonal
+    assert np.array_equal(apply_dihedral(a, 6)[2, 1], a[1, 2])
+    assert np.array_equal(apply_dihedral(a, 7)[2, 1], a[-1 - 1, -1 - 2])

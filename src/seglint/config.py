@@ -26,7 +26,14 @@ class Thresholds:
     # a match after a flip/rotation (7 extra chances for a coincidence) needs tighter limits
     near_dup_dihedral_hamming: int = 4
     near_dup_dihedral_dhash_hamming: int = 4
-    mask_iou_min: float = 0.9  # L004 (provisional; was 0.8): duplicate pairs below are inconsistent
+    # tight limits = tier "near_identical" (L002 WARNING, L003 ERROR, L004 runs on these only);
+    # pairs within the limits above but not these are tier "similar" (L002 INFO, L003 WARNING)
+    near_identical_hamming: int = 4
+    near_identical_dhash_hamming: int = 4
+    near_identical_dihedral_hamming: int = 2
+    near_identical_dihedral_dhash_hamming: int = 4
+    mask_iou_warn: float = 0.5  # L004: IoU below this is a WARNING (provisional)
+    mask_iou_info: float = 0.9  # L004: IoU below this (and >= warn) is an INFO
     jagged_mad_z: float = 10.0
     small_hole_max_area_frac: float = 0.0005
     speckle_warn_count: int = 3

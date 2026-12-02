@@ -175,9 +175,9 @@ def build_pair_panels(
     img_a, m_a = _load(a, cfg, side)
     img_b, m_b = _load(b, cfg, side)
     if img_b is not None:
-        img_b = np.ascontiguousarray(_dihedral(img_b, transform))
+        img_b = np.ascontiguousarray(apply_dihedral(img_b, transform))
     if m_b is not None:
-        m_b = np.ascontiguousarray(_dihedral(m_b, transform))
+        m_b = np.ascontiguousarray(apply_dihedral(m_b, transform))
     size = _size_of(img_a, m_a, side) or _size_of(img_b, m_b, side)
     if size is None:
         return PairPanels(None, None, None, None, None, (side, side))
@@ -214,14 +214,6 @@ def compose(p: Panels | PairPanels, gap: int = 4) -> np.ndarray:
     else:
         arrays = (p.image, p.mask, p.overlay)
     return compose_arrays(arrays, p.size, gap)
-
-
-def _dihedral(a: np.ndarray, t: int) -> np.ndarray:
-    """apply_dihedral for HxW and HxWxC arrays (the transposes swap only the first two axes)."""
-    if a.ndim == 3 and t in (6, 7):
-        a = a[::-1, ::-1] if t == 7 else a
-        return a.transpose(1, 0, 2)
-    return apply_dihedral(a, t)
 
 
 def is_pair(i: Issue) -> bool:

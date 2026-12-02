@@ -142,6 +142,7 @@ DIHEDRAL_INVERSE = (0, 1, 2, 5, 4, 3, 6, 7)
 
 
 def apply_dihedral(a: np.ndarray, t: int) -> np.ndarray:
+    """Symmetry `t` (0..7) of an HxW or HxWxC array: only the first two axes are moved."""
     if t == 0:
         return a
     if t == 1:
@@ -155,9 +156,9 @@ def apply_dihedral(a: np.ndarray, t: int) -> np.ndarray:
     if t == 5:
         return np.rot90(a, 3)
     if t == 6:
-        return a.T
+        return a.swapaxes(0, 1)
     if t == 7:
-        return a[::-1, ::-1].T
+        return a[::-1, ::-1].swapaxes(0, 1)
     raise ValueError(f"dihedral transform id must be 0..7, got {t}")
 
 

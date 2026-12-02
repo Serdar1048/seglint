@@ -106,15 +106,18 @@ def test_pairs_are_reported_once_with_a_stable_primary_id(leak):
 def test_l004_reports_iou_and_flags_only_inconsistent_masks(leak):
     gt, res = leak
     l004 = [i for i in res.issues if i.check_id == "L004"]
-    assert l004 and {i.severity for i in l004} == {Severity.WARNING}
+    assert l004
     for i in l004:
         assert i.data["iou"] < 0.9 and i.score == pytest.approx(1 - i.data["iou"])
-        assert i.data["iou_threshold"] == 0.9 and "class_iou" in i.data
-    n_bad = len(gt.copies["L004"])
-    crops = [i for i in l004 if i.data["sample_a"] in gt.l004_allowed]
-    # exactly one finding per injected inconsistent pair (a cropped copy may add one: its mask
-    # sits in a shifted frame, see docs/checks.md)
-    assert len(l004) - len(crops) == n_bad
+        assert (i.data["iou_warn"], i.data["iou_info"], i.data["iou_threshold"]) == (0.5, 0.9, 0.9)
+        assert "class_iou" in i.data and i.data["tier"] in ("exact", "near_identical")
+        want = Severity.WARNING if i.data["iou"] < 0.5 else Severity.INFO
+        assert i.severity == want
+    injected = [i for i in l004 if i.data["sample_a"] not in gt.l004_allowed]
+    assert {i.severity for i in injected} == {Severity.WARNING}  # a different mask: IoU ~ 0
+    # exactly one finding per injected inconsistent pair (a cropped or resized copy may add one:
+    # its mask sits in a shifted frame or lost resolution, see docs/checks.md)
+    assert len(injected) == len(gt.copies["L004"])
     assert len(BAD_MASK_KINDS) == 2
 
 
@@ -125,8 +128,24 @@ def test_exact_copies_are_l001_not_near_duplicates(leak):
     sev = {i.sample_id: i.severity for i in res.issues if i.check_id == "L001"}
     assert set(sev.values()) <= {Severity.ERROR, Severity.WARNING}
     assert Severity.ERROR in sev.values() and Severity.WARNING in sev.values()
-    assert {i.severity for i in res.issues if i.check_id == "L003"} == {Severity.ERROR}
-    assert {i.severity for i in res.issues if i.check_id == "L002"} == {Severity.WARNING}
+
+
+def test_tiers_set_the_severity_and_modified_copies_are_near_identical(leak):
+    gt, res = leak
+    tier_sev = {
+        "L002": {"near_identical": Severity.WARNING, "similar": Severity.INFO},
+        "L003": {"near_identical": Severity.ERROR, "similar": Severity.WARNING},
+    }
+    n = ni = 0
+    for i in res.issues:
+        if i.check_id in tier_sev:
+            assert i.severity == tier_sev[i.check_id][i.data["tier"]]
+            a, b = i.data["sample_a"], i.data["sample_b"]
+            kind = gt.kinds.get(a) or gt.kinds.get(b)
+            if kind in ALL_KINDS:  # lightly modified copies, crop excluded
+                n += 1
+                ni += i.data["tier"] == "near_identical"
+    assert n and ni / n >= MIN_RECALL, (ni, n)  # the tight tier keeps >= 95% of them
 
 
 def test_small_crop_is_the_known_weak_spot(leak):
@@ -181,6 +200,7 @@ def test_near_duplicate_thresholds_and_dhash_confirmation():
     (issue,) = run(L002(), [rec("a", "train", "1", base, 5), rec("b", "train", "2", near, 5)])
     assert issue.data["phash_distance"] == 6 and issue.data["dhash_distance"] == 0
     assert (issue.sample_id, issue.data["sample_b"]) == ("a", "b")
+    assert issue.data["tier"] == "similar" and issue.severity == Severity.INFO  # 6 bits: loose
     assert not run(L002(), [rec("a", "train", "1", base, 5), rec("b", "train", "2", far, 5)])
     # same pHash but a different dHash (only a similar composition): not a duplicate
     other = [rec("a", "train", "1", base, 0), rec("b", "train", "2", base, 2**20 - 1)]
@@ -316,15 +336,73 @@ def test_l004_skips_empty_masks_and_missing_thumbnails():
     assert THUMB == 128
 
 
-def test_l004_threshold_is_configurable_and_multi_class_uses_micro_iou():
+def test_l004_severity_tiers_and_multi_class_uses_micro_iou():
     a = mask((10, 40, 20, 60))
-    b = a.copy()
-    b[10:40, 40:60] = 0  # half of the object is missing: IoU 0.5
+    half = a.copy()
+    half[10:40, 40:60] = 0  # half of the object is missing: IoU 0.5 -> INFO
+    quarter = a.copy()
+    quarter[10:40, 30:60] = 0  # a quarter is left: IoU 0.25 -> WARNING
+    near = a.copy()
+    near[10:12, 20:60] = 0  # 7% missing: IoU 0.93 -> nothing
+    assert [i.severity for i in run(L004(), pair_records(a, half))] == [Severity.INFO]
+    assert [i.severity for i in run(L004(), pair_records(a, quarter))] == [Severity.WARNING]
+    assert not run(L004(), pair_records(a, near))
     cfg = Config()
-    assert len(run(L004(), pair_records(a, b), cfg)) == 1
-    cfg.thresholds.mask_iou_min = 0.4
-    assert not run(L004(), pair_records(a, b), cfg)
+    cfg.thresholds.mask_iou_warn = 0.6
+    assert [i.severity for i in run(L004(), pair_records(a, half), cfg)] == [Severity.WARNING]
+    cfg.thresholds.mask_iou_info = 0.4
+    assert not run(L004(), pair_records(a, half), cfg)
     two = a.copy()
     two[10:20, 20:60] = 2
     (i,) = run(L004(), pair_records(two, a))
     assert set(i.data["class_iou"]) == {"1", "2"}
+
+
+def test_tier_limits_identity_and_dihedral():
+    th = Config().thresholds
+    assert (th.near_identical_hamming, th.near_identical_dhash_hamming) == (4, 4)
+    assert (th.near_identical_dihedral_hamming, th.near_identical_dihedral_dhash_hamming) == (2, 4)
+    base = 0x0123456789ABCDEF
+
+    def tier_of(bits, dh, check=L002):
+        (i,) = run(
+            check(), [rec("a", "train", "1", base, 0), rec("b", "train", "2", base ^ bits, dh)]
+        )
+        return i.data["tier"], i.severity
+
+    assert tier_of(0b1111, 0b1111) == (
+        "near_identical",
+        Severity.WARNING,
+    )  # 4 bits / dHash 4: tight
+    assert tier_of(0b1111, 0b11111)[0] == "similar"  # dHash 5 is outside the tight limit
+    assert tier_of(0b111111, 0) == ("similar", Severity.INFO)  # 6 bits is outside the tight limit
+    # across splits the same tiers give ERROR / WARNING
+    h = 0xF0F0F0F0F0F0F0F0
+    for bits, want in ((0b11, Severity.ERROR), (0b111111, Severity.WARNING)):
+        (i,) = run(L003(), [rec("a", "train", "1", h, 0), rec("b", "val", "2", h ^ bits, 0)])
+        assert i.severity == want
+    # a mirrored match uses the tighter dihedral limits: 4 bits is "similar", 2 bits tight
+    for bits, tier in ((0b11, "near_identical"), (0b1111, "similar")):
+        variants = tuple((base, 3) if k == 0 else (0, 0) for k in range(7))  # flipH of A
+        a = rec("a", "train", "1", h, 0, variants)
+        b = rec("b", "train", "2", base ^ bits, 3)
+        (i,) = run(L002(), [a, b])
+        assert i.data["transform"] == "flipH" and i.data["tier"] == tier, (bits, i.data)
+
+
+def test_l004_runs_only_on_near_identical_and_exact_pairs():
+    base = mask((10, 100, 10, 100), shape=(120, 120))
+    other = mask((100, 118, 0, 8), shape=(120, 120))
+    h = 0xF0F0F0F0F0F0F0F0
+    # same hash distances, but "similar" tier (6 bits): different masks are not reported
+    similar = [
+        rec("a", "train", "1", h, 0, thumb=make_thumb(base)),
+        rec("b", "train", "2", h ^ 0b111111, 0, thumb=make_thumb(other)),
+    ]
+    assert not run(L004(), similar)
+    tight = [
+        rec("a", "train", "1", h, 0, thumb=make_thumb(base)),
+        rec("b", "train", "2", h ^ 0b11, 0, thumb=make_thumb(other)),
+    ]
+    (i,) = run(L004(), tight)
+    assert i.data["tier"] == "near_identical" and i.severity == Severity.WARNING

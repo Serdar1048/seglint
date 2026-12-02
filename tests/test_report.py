@@ -266,8 +266,7 @@ def test_review_limit_default_and_full_list(tmp_path):
 
 @pytest.mark.parametrize("tid", range(8))
 def test_pair_panels_align_every_dihedral_transform_on_rgb_images(tmp_path, tid):
-    from seglint.hashing import DIHEDRAL_INVERSE, DIHEDRAL_NAMES
-    from seglint.report.html import _dihedral as apply_dihedral
+    from seglint.hashing import DIHEDRAL_INVERSE, DIHEDRAL_NAMES, apply_dihedral
 
     rng = np.random.default_rng(1)
     a = rng.integers(0, 255, (20, 30, 3), dtype=np.uint8)
