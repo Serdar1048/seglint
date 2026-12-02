@@ -47,7 +47,7 @@ CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaul
   below a multiple of the threshold (it can only tighten: findings under the current threshold are
   not in the file);
 - with `--budget N`, the list of N rows with below-threshold rows marked;
-- `--review-checks G002,G003,G005` adds a merged "samples to verify by hand" list (top 30 by
+- `--review-checks G002,G003` adds a merged "samples to verify by hand" list (top 30 by
   default, `--review-limit N` or `--review-all`); `--export-examples DIR` writes the same panels as
   PNG; the config provenance (value and source) is in a collapsible section.
 
