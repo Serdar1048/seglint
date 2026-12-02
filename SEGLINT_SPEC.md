@@ -120,7 +120,7 @@ seglint/
 │   │   ├── statistical.py     # T***
 │   │   ├── geometric.py       # G***
 │   │   ├── leakage.py         # L***
-│   │   └── alignment.py       # M*** (deneysel)
+│   │   └── alignment.py       # M*** (deneysel) — KAPSAM DIŞI (v0.1), yazılmayacak
 │   ├── hashing.py             # dhash/phash, banded index
 │   └── report/
 │       ├── html.py
@@ -271,6 +271,10 @@ Hepsi `SampleRecord.components` üzerinden hesaplanır (ek disk okuması yok).
 **Verimli arama:** 64 bitlik hash'i `k+1` banda böl (k = Hamming eşiği). Güvercin yuvası ilkesi gereği Hamming ≤ k olan iki hash en az bir bantta birebir aynıdır. Aynı banttaki adaylar kovada toplanır, yalnızca adaylar için tam Hamming hesaplanır. O(n²) kaba kuvvet **kullanma**.
 
 ### 5.5 Hizalama (M) — DENEYSEL, varsayılan kapalı (`--experimental`)
+
+> **KAPSAM DIŞI (v0.1).** Kapsam kararı (2026-12-02): seglint görüntüden bağımsız bir maske sağlık
+> kontrolüdür; görüntü–maske uyumu (M001; kayma, kaba çokgen, yanlış maske tespiti) bu sürümde yok.
+> Gerekçe: kör test ve kontrollü bozma testi (docs/benchmarks.md). Aşağıdaki metin kayıt için korunuyor.
 | ID | Ne yakalar |
 |---|---|
 | M001 | Maske sınırının görüntüdeki kenarlarla uyumu. Maske sınırında ortalama gradyan büyüklüğü (Sobel), maskenin ±d piksel (d ≈ min(H,W)'nin %5'i) 4 yönde kaydırılmış sınırlarındaki ortalamadan düşükse maske hizasız olabilir |
@@ -367,7 +371,7 @@ Her faz = bir veya birkaç `git commit`. Faz sonu: açıklama protokolü (0.1).
 - [ ] **Kabul:** sızıntı recall ≥ %95 (birebir ve hafif değiştirilmiş kopyalar), COCO ile PNG aynı sentetik veride aynı sonucu verir, rapor tarayıcıda internetsiz açılır.
 
 ### Faz 4 — Cila ve yayın (≈ 3-4 gün) · Ajan: report-release
-- [ ] `checks/alignment.py` (M001, deneysel) ve gerçek veride sahte pozitif ölçümü
+- [ ] ~~`checks/alignment.py` (M001, deneysel) ve gerçek veride sahte pozitif ölçümü~~ — KAPSAM DIŞI (v0.1), bkz. 5.5
 - [ ] **Gerçek veri seti çalıştırmaları (en az 2):** halka açık bir tıbbi (örn. ISIC/Kvasir-SEG) ve genel bir veri seti (örn. Pascal VOC). Veriyi **repoya koyma**, indirme komutlarını README'de ver. Lisansları kontrol et.
 - [ ] Bulunan şüpheli örneklerden kullanıcının **elle doğrulayacağı** liste (8-10 görsel)
 - [ ] `README.md` (11. bölüm), `docs/checks.md`, demo GIF için senaryo scripti

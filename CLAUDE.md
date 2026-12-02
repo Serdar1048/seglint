@@ -5,3 +5,4 @@ Modelsiz segmentasyon veri seti linter'ı. Spec: SEGLINT_SPEC.md (önce bölüm 
 - Hedefli test: `pytest -x -q <dosya>`. Faz sonunda tüm suite + `ruff check`.
 - "Hata" değil "şüpheli" de. README'deki her sayı ölçülmüş olmalı.
 - Yeni bağımlılık ekleme (spec bölüm 2 dışında). Conventional Commits.
+- Kapsam (2026-12-02): görüntüden bağımsız maske sağlık kontrolü (mutlak + veri setine göre göreli). M001 / görüntü–maske uyumu KAPSAM DIŞI (v0.1). L001–L004 ikincil "veri seti hijyeni" modülü.
