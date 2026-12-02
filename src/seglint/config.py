@@ -1,0 +1,135 @@
+"""Configuration: seglint.toml or [tool.seglint] in pyproject.toml (CLI flags override)."""
+
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # pragma: no cover
+    import tomli as tomllib
+
+
+class ConfigError(Exception):
+    """Invalid or unreadable configuration."""
+
+
+@dataclass
+class Thresholds:
+    speckle_max_area_frac: float = 0.0001
+    max_components_per_class: int = 10
+    near_dup_hamming: int = 4
+    jagged_mad_z: float = 3.5
+    # class id -> overrides of the fields above
+    per_class: dict[int, dict[str, Any]] = field(default_factory=dict)
+
+    def for_class(self, class_id: int, name: str) -> Any:
+        return self.per_class.get(class_id, {}).get(name, getattr(self, name))
+
+
+@dataclass
+class Config:
+    ignore_index: int = 255
+    mask_suffix: str = ""
+    classes: dict[int, str] = field(default_factory=dict)
+    binary: bool = False
+    palette: dict[tuple[int, int, int], int] = field(default_factory=dict)
+    allow_empty_masks: bool = False
+    thresholds: Thresholds = field(default_factory=Thresholds)
+
+    @property
+    def known_classes(self) -> set[int] | None:
+        """Declared class ids, or None when no class list was configured."""
+        return set(self.classes) if self.classes else None
+
+
+def parse_classes(raw: Any) -> dict[int, str]:
+    if isinstance(raw, list):
+        return {i: str(n) for i, n in enumerate(raw)}
+    if not isinstance(raw, dict):
+        raise ConfigError("'classes' must be a table or list")
+    try:
+        return {int(k): str(v) for k, v in raw.items()}
+    except ValueError as e:
+        raise ConfigError(f"invalid class id in 'classes': {e}") from e
+
+
+def parse_palette(raw: Any) -> dict[tuple[int, int, int], int]:
+    """Palette JSON: {"0": [0,0,0], ...} (class -> rgb) or {"r,g,b": class}."""
+    if not isinstance(raw, dict):
+        raise ConfigError("palette must be a JSON object")
+    out: dict[tuple[int, int, int], int] = {}
+    try:
+        for k, v in raw.items():
+            if isinstance(v, list):
+                out[tuple(int(c) for c in v)] = int(k)  # type: ignore[assignment]
+            else:
+                out[tuple(int(c) for c in k.split(","))] = int(v)  # type: ignore[assignment]
+    except (ValueError, TypeError) as e:
+        raise ConfigError(f"invalid palette: {e}") from e
+    if any(len(c) != 3 for c in out):
+        raise ConfigError("palette colors must have 3 channels")
+    return out
+
+
+def config_from_dict(data: dict[str, Any]) -> Config:
+    cfg = Config()
+    known = {"ignore_index", "mask_suffix", "classes", "binary", "allow_empty_masks", "thresholds"}
+    unknown = set(data) - known
+    if unknown:
+        raise ConfigError(f"unknown config keys: {', '.join(sorted(unknown))}")
+    try:
+        if "ignore_index" in data:
+            cfg.ignore_index = int(data["ignore_index"])
+        if "mask_suffix" in data:
+            cfg.mask_suffix = str(data["mask_suffix"])
+        if "binary" in data:
+            cfg.binary = bool(data["binary"])
+        if "allow_empty_masks" in data:
+            cfg.allow_empty_masks = bool(data["allow_empty_masks"])
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"invalid config value: {e}") from e
+    if "classes" in data:
+        cfg.classes = parse_classes(data["classes"])
+    th = dict(data.get("thresholds", {}))
+    per_class = th.pop("per_class", {})
+    t_known = {"speckle_max_area_frac", "max_components_per_class", "near_dup_hamming",
+               "jagged_mad_z"}  # fmt: skip
+    bad = set(th) - t_known
+    if bad:
+        raise ConfigError(f"unknown thresholds: {', '.join(sorted(bad))}")
+    for k, v in th.items():
+        setattr(cfg.thresholds, k, type(getattr(cfg.thresholds, k))(v))
+    try:
+        cfg.thresholds.per_class = {int(k): dict(v) for k, v in per_class.items()}
+    except (ValueError, TypeError) as e:
+        raise ConfigError(f"invalid thresholds.per_class: {e}") from e
+    return cfg
+
+
+def _read_toml(path: Path) -> dict[str, Any]:
+    try:
+        with path.open("rb") as f:
+            return tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise ConfigError(f"cannot read {path}: {e}") from e
+
+
+def load_config(start: Path | None, explicit: Path | None = None) -> Config:
+    """Load config from `explicit`, else seglint.toml / pyproject.toml in `start` or cwd."""
+    if explicit is not None:
+        data = _read_toml(explicit)
+        return config_from_dict(data.get("tool", {}).get("seglint", data))
+    dirs = [d for d in (start, Path.cwd()) if d is not None and d.is_dir()]
+    for d in dirs:
+        if (d / "seglint.toml").is_file():
+            data = _read_toml(d / "seglint.toml")
+            return config_from_dict(data.get("tool", {}).get("seglint", data))
+        if (d / "pyproject.toml").is_file():
+            section = _read_toml(d / "pyproject.toml").get("tool", {}).get("seglint")
+            if section is not None:
+                return config_from_dict(section)
+    return Config()
