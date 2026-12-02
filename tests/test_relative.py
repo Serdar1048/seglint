@@ -355,6 +355,7 @@ def synthetic(request, tmp_path_factory):
 
 
 @pytest.mark.parametrize("check", ["T005", "T006", "R001", "R002", "R003", "R004"])
+@pytest.mark.slow
 def test_recall_and_clean_false_alarms(synthetic, check):
     gt, res = synthetic
     found = {i.sample_id for i in res.issues if i.check_id == check}
@@ -369,6 +370,7 @@ def test_recall_and_clean_false_alarms(synthetic, check):
     assert clean_fa / len(gt.clean) <= MAX_CLEAN_FALSE_ALARM
 
 
+@pytest.mark.slow
 def test_no_notice_and_wording_on_full_dataset(synthetic):
     _, res = synthetic
     assert not [i for i in res.issues if i.check_id == "R000"]

@@ -90,7 +90,8 @@ an error. Full catalog with per-check measurements: [docs/checks.md](docs/checks
 pip install -e .[dev]
 seglint version
 ruff check . && ruff format --check .
-pytest --cov
+pytest                      # fast: skips tests marked slow
+pytest --runslow --cov      # everything, as CI runs it (coverage gate 80%)
 ```
 
 ## Related work

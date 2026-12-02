@@ -3,7 +3,43 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--runslow", action="store_true", default=False, help="also run tests marked slow"
+    )
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "slow: slow accuracy/integration test (run with --runslow; CI runs them all)"
+    )
+
+
+# Module-scoped fixtures that build a multi-second synthetic dataset per seed: every test that
+# uses one counts as slow, so the default run never builds them.
+SLOW_FIXTURES = {
+    "test_leakage.py": {"leak"},
+    "test_tg_checks.py": {"synthetic"},
+    "test_relative.py": {"synthetic"},
+    "test_calibrate.py": {"rel_root", "calibrated"},
+}
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        heavy = SLOW_FIXTURES.get(item.path.name, set())
+        if heavy & set(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.slow)
+    if config.getoption("--runslow"):
+        return
+    skip = pytest.mark.skip(reason="slow test: run with --runslow")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
 
 
 def write_pair(

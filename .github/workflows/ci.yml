@@ -39,4 +39,4 @@ jobs:
       - name: Smoke test CLI
         run: seglint version
       - name: Tests
-        run: pytest --cov --cov-report=term-missing
+        run: pytest --runslow --cov --cov-report=term-missing

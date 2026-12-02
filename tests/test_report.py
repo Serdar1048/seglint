@@ -139,6 +139,7 @@ def test_export_name_collisions_are_resolved(tmp_path):
     assert len({p.name.lower() for p in files}) == len(files)
 
 
+@pytest.mark.slow
 def test_cli_report_and_export(synth, tmp_path):
     rep, ex = tmp_path / "r" / "report.html", tmp_path / "ex"
     r = runner.invoke(
@@ -456,6 +457,7 @@ def test_budget_section_marks_below_threshold_rows_and_override(tmp_path):
     assert 'id="budget"' not in plain
 
 
+@pytest.mark.slow
 def test_cli_passes_normal_budget_and_provenance_to_the_report(synth, tmp_path):
     rep = tmp_path / "b.html"
     r = runner.invoke(

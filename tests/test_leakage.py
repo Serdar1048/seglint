@@ -40,6 +40,7 @@ def members(res, check):
 
 
 @pytest.mark.parametrize("check", ["L001", "L002", "L003", "L004"])
+@pytest.mark.slow
 def test_recall_and_clean_false_alarms(leak, check):
     gt, res = leak
     found, expected = members(res, check), gt.by_check[check]
@@ -58,6 +59,7 @@ def test_recall_and_clean_false_alarms(leak, check):
     assert found <= expected | allowed
 
 
+@pytest.mark.slow
 def test_every_modification_kind_is_found_including_mirrored_and_rotated(leak):
     gt, res = leak
     found = members(res, "L002") | members(res, "L003")
@@ -159,6 +161,7 @@ def test_small_crop_is_the_known_weak_spot(leak):
     assert recall >= 0.3  # per seed (9 copies) it ranges 44%-78%
 
 
+@pytest.mark.slow
 def test_clean_only_dataset_has_no_leakage_findings(tmp_path):
     gt = make_leakage_dataset(
         tmp_path, seed=4, n_clean=120, n_exact=(0, 0), n_per_kind=(0, 0), n_bad_mask=(0, 0)

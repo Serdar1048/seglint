@@ -69,6 +69,7 @@ def calibrated(rel_root, tmp_path_factory) -> Path:
 # --- calibrate output ------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_calibrate_writes_valid_toml_with_comments(calibrated):
     text = calibrated.read_text(encoding="utf-8")
     data = tomllib.loads(text)
@@ -85,6 +86,7 @@ def test_calibrate_writes_valid_toml_with_comments(calibrated):
     assert text.index("Absolute checks: fixed") < text.index("near_empty_info_frac = ")
 
 
+@pytest.mark.slow
 def test_calibrate_roundtrip_reads_back_exact_statistics(calibrated, rel_root):
     cfg = load_config(None, calibrated)
     assert cfg.reference is not None and cfg.reference.n_samples == 174
@@ -174,6 +176,7 @@ def test_small_dataset_calibrate_and_check_fall_back_safely(tmp_path):
     assert data["dataset_normal"]["relative_skipped"]
 
 
+@pytest.mark.slow
 def test_reference_below_min_relative_samples_says_so(tmp_path):
     ref_root, new_root = tmp_path / "ref", tmp_path / "new"
     make_ds(ref_root, 40)  # >= 30 for statistics, < 50 for relative checks
@@ -192,6 +195,7 @@ def test_reference_below_min_relative_samples_says_so(tmp_path):
 # --- per-class statistics ---------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_per_class_stats_with_global_fallback(tmp_path):
     root = tmp_path / "two"
     make_ds(root, 80, n_cls2=12)  # class 2 has 12 < 30 samples

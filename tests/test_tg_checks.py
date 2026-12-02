@@ -46,6 +46,7 @@ def test_generator_deterministic_and_ground_truth_shape(tmp_path):
 
 
 @pytest.mark.parametrize("check", CHECKS)
+@pytest.mark.slow
 def test_recall_and_clean_false_alarms(synthetic, check):
     gt, res = synthetic
     found, expected = ids(res, check), gt.by_check[check]
@@ -59,6 +60,7 @@ def test_recall_and_clean_false_alarms(synthetic, check):
     assert clean_fa / len(gt.clean) <= MAX_CLEAN_FALSE_ALARM
 
 
+@pytest.mark.slow
 def test_no_unexpected_dataset_level_findings(synthetic):
     gt, res = synthetic
     for check in ("T002", "T004"):
@@ -70,6 +72,7 @@ def test_no_findings_on_clean_samples_at_all(synthetic):
     assert not [i for i in res.issues if i.sample_id in gt.clean]
 
 
+@pytest.mark.slow
 def test_clean_only_dataset_has_no_sample_findings(tmp_path):
     gt = make_stat_geo_dataset(tmp_path, seed=3, n_clean=40, inject=False)
     res = run_pipeline(

@@ -25,6 +25,7 @@ def key(res):
     ]
 
 
+@pytest.mark.slow
 def test_workers_give_identical_results_on_statistical_geometric_dataset(tmp_path):
     make_stat_geo_dataset(tmp_path, seed=0, n_clean=60)
     samples = discover(tmp_path).samples
@@ -35,6 +36,7 @@ def test_workers_give_identical_results_on_statistical_geometric_dataset(tmp_pat
     assert serial.records == parallel.records  # same order, same features
 
 
+@pytest.mark.slow
 def test_workers_identical_with_corrupt_and_orphan_files(tmp_path):
     make_dataset(tmp_path, seed=1)  # corrupt files, orphans, size mismatches, ...
     samples = discover(tmp_path).samples
@@ -46,6 +48,7 @@ def test_workers_identical_with_corrupt_and_orphan_files(tmp_path):
     assert serial.records == parallel.records
 
 
+@pytest.mark.slow
 def test_cli_workers_flag_matches_serial_json(tmp_path):
     make_stat_geo_dataset(tmp_path / "ds", seed=2, n_clean=40)
     outs = {}
