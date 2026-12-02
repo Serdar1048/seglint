@@ -110,11 +110,11 @@ def test_png_and_coco_polygons_give_identical_findings(tmp_path):
     cfg = Config(classes={0: "background", 1: "a", 2: "b", 3: "c"})
     png = run_pipeline(
         discover(None, images=tmp_path / "images", masks=tmp_path / "masks").samples,
-        get_checks(),
+        get_checks(include_profile=True),
         cfg,
     )
     found = discover_coco(tmp_path / "coco.json", tmp_path / "images")
-    coco = run_pipeline(found.samples, get_checks(), cfg)
+    coco = run_pipeline(found.samples, get_checks(include_profile=True), cfg)
     assert len(png.records) == len(coco.records) == len(found.samples)
     for a, b in zip(sorted(png.records, key=lambda r: r.sample_id),
                     sorted(coco.records, key=lambda r: r.sample_id), strict=True):  # fmt: skip

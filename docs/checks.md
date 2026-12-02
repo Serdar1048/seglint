@@ -153,7 +153,13 @@ than the stride can be dropped; specks defined relative to the image area are al
   class with `thresholds.per_class`.
 - Measured: synthetic recall 20/20, 0 false alarms.
 
-### T003 - resolution outliers (INFO, scope: dataset)
+### T003 - resolution outliers (INFO, scope: dataset) - PROFILE CHECK, off by default
+> **Status:** moved to the dataset profile. Image size says nothing about mask quality, so T003
+> no longer produces findings or enters the review budget by default. The resolution spread is
+> shown as information (report panel "Dataset profile", `seglint stats`). Turn it back on with
+> `--include-profile-checks`, `include_profile_checks = true` in seglint.toml, or `--select T003`.
+> Reason: on Oxford-IIIT Pet it flagged 784 of 7390 images (10.6%), none of them a mask problem.
+
 - Catches: images whose log-area or log-aspect-ratio is a robust outlier (median +- MAD):
   `|z| > resolution_mad_z` **and** at least `resolution_min_rel_dev` away from the median in
   relative terms. If more than half of the values equal the median (MAD = 0, e.g. all images the
@@ -228,7 +234,15 @@ than the stride can be dropped; specks defined relative to the image area are al
   (synthetic jagged masks trigger it in 69 of 80 cases, ISIC 16%). INFO only.
 - Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 16.0%; injection 100/100.
 
-### G004 - mask touches the image border (INFO)
+### G004 - mask touches the image border (INFO) - PROFILE CHECK, off by default
+> **Status:** moved to the dataset profile. Border contact is a property of how the photos were
+> framed, not of mask quality: on Oxford-IIIT Pet G004 flagged 5143 of 7390 masks (69.6%),
+> ISIC 2018 Task 1 8.8%, the ISIC development set 6.0%. It no longer produces findings or enters
+> the review budget by default. The profile reports "X% of the masks touch the image border" and,
+> above 50%, adds "objects may be cropped by the frame; this can be normal for this dataset".
+> Turn the finding back on with `--include-profile-checks`, `include_profile_checks = true`, or
+> `--select G004` (exact id). Profile checks never enter the `--budget` ranking.
+
 - Catches: a non-speckle component whose bounding box touches the image edge; score = share of the
   outline cut by the edge (revised, see the pre-tour section; was share of foreground).
 - Threshold: none (any contact counts), so nothing to tune; the measurement is the ISIC rate.
@@ -1109,3 +1123,16 @@ sets unless stated otherwise.
 - **COCO input**: crowd regions become ignore pixels, bbox-only annotations are skipped,
   overlapping instances of different classes keep the smaller object; compressed RLE needs
   pycocotools.
+
+## Dataset profile (G004, T003)
+
+Facts about the dataset that are not mask-quality judgements. They appear in the report panel
+"What is normal in this dataset" (sub-heading "Dataset profile"), in the JSON
+(`dataset_normal.profile`) and in `seglint stats` (text and `--json`):
+
+- border contact: share of masks with a non-speckle component touching the image edge (the G004
+  rule), with a one-line cropping note above 50%;
+- resolution: number of distinct image sizes, the five most common, median size, megapixel range,
+  number of size outliers (the T003 rule).
+
+The checks themselves are unchanged and still tested for accuracy; they are only off by default.

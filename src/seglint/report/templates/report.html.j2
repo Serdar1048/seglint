@@ -76,6 +76,13 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
 {% endfor %}
 </table>
 {% endif %}
+{% if normal.profile %}
+<h3>Dataset profile</h3>
+<p class="note">Facts about the dataset, not mask-quality findings (border contact and image size are not counted as suspicious; <code>--include-profile-checks</code> turns G004/T003 back on).</p>
+<ul id="profile">
+{% for line in normal.profile %}<li>{{ line }}</li>
+{% endfor %}</ul>
+{% endif %}
 </section>
 {% endif %}
 

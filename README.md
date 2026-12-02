@@ -4,11 +4,13 @@ An **image-independent health check for segmentation masks**. It looks only at t
 their files), never at the pixels of the images, and tells you which samples are *suspicious*:
 
 - **Absolute checks** (fixed rules): missing or unreadable files, size mismatches, empty,
-  near-empty or full-image masks, fragmented masks, speckles, small holes, border contact.
+  near-empty or full-image masks, fragmented masks, speckles, small holes.
 - **Relative checks** (judged against the rest of *this* dataset): a mask whose area fraction,
   position, shape or object count is extreme relative to this dataset's own median and spread
   (`R001`-`R004`, relative tiers of `G002`/`G003`, `G005`). A relative finding means "unusual for
   this dataset", **not** "error": a rare but correct mask is exactly what it lists.
+- **Dataset profile** (information, not findings): how many masks touch the image border and
+  how image resolutions are spread (`G004`/`T003` as findings only with `--include-profile-checks`).
 - **Dataset hygiene** (secondary module): byte-identical and near-duplicate images, also across
   splits, and duplicate pairs whose masks disagree (`L001`-`L004`).
 

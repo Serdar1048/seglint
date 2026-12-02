@@ -20,7 +20,9 @@ def synthetic(request, tmp_path_factory):
     root = tmp_path_factory.mktemp(f"tg{request.param}")
     gt = make_stat_geo_dataset(root, seed=request.param)
     cfg = Config(classes=dict(TG_CLASSES))
-    res = run_pipeline(discover(root).samples, get_checks(select=["T", "G", "L"]), cfg)
+    res = run_pipeline(
+        discover(root).samples, get_checks(select=["T", "G", "L"], include_profile=True), cfg
+    )
     return gt, res
 
 
@@ -68,6 +70,8 @@ def test_no_findings_on_clean_samples_at_all(synthetic):
 
 def test_clean_only_dataset_has_no_sample_findings(tmp_path):
     gt = make_stat_geo_dataset(tmp_path, seed=3, n_clean=40, inject=False)
-    res = run_pipeline(discover(tmp_path).samples, get_checks(select=["T", "G"]), Config())
+    res = run_pipeline(
+        discover(tmp_path).samples, get_checks(select=["T", "G"], include_profile=True), Config()
+    )
     assert not [i for i in res.issues if i.check_id not in ("T002", "T004", "R000")]
     assert len(gt.clean) == 40

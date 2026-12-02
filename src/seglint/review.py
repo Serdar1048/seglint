@@ -17,9 +17,11 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from seglint.checks.base import profile_check_ids
 from seglint.checks.relative import shown_range
 from seglint.models import Issue, Severity
 from seglint.pipeline import PipelineResult
+from seglint.profile import dataset_profile
 from seglint.relative import (
     MEASURES,
     RobustStats,
@@ -79,8 +81,10 @@ def sample_ratios(result: PipelineResult, cfg, stats) -> dict[str, dict[str, Any
 def rank_samples(result: PipelineResult, cfg, stats) -> list[dict[str, Any]]:
     """Every sample as a review row, most suspicious first (see the module docstring)."""
     by_sample: dict[str, list[Issue]] = defaultdict(list)
+    skip = profile_check_ids()  # dataset facts, not mask quality: never ranked
     for i in result.issues:
-        by_sample[i.sample_id].append(i)
+        if i.check_id not in skip:
+            by_sample[i.sample_id].append(i)
     ratios = sample_ratios(result, cfg, stats)
     rows = []
     for s in result.samples:
@@ -163,4 +167,5 @@ def dataset_normal(
         "reference": {"n_samples": ref.n_samples} if ref else None,
         "relative_skipped": skipped or None,
         "measures": measures,
+        "profile": dataset_profile(result.records, cfg),
     }

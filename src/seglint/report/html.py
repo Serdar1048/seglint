@@ -30,6 +30,7 @@ from seglint.loaders.coco import rasterize
 from seglint.loaders.png_masks import load_mask
 from seglint.models import Issue, Sample, Severity
 from seglint.pipeline import PipelineResult
+from seglint.profile import profile_lines
 from seglint.relative import MEASURES
 
 THUMB = 256  # long side, pixels
@@ -493,6 +494,7 @@ def normal_view(dn: dict | None) -> dict | None:
         "frozen": ref["n_samples"] if ref else None,
         "skipped": dn.get("relative_skipped"),
         "rows": rows,
+        "profile": profile_lines(dn["profile"]) if dn.get("profile") else [],
     }
 
 

@@ -29,6 +29,7 @@ from seglint.loaders.coco import discover_coco
 from seglint.loaders.png_masks import discover
 from seglint.models import Severity
 from seglint.pipeline import PipelineResult, run_pipeline
+from seglint.profile import dataset_profile, profile_lines
 from seglint.report.html import dataset_label, write_report
 from seglint.report.html import export_examples as export_examples_png
 from seglint.report.json_out import build_report, class_stats, write_json
@@ -94,6 +95,7 @@ def _run(
     analysis_max_side: int | None = None,
     coco_json: Path | None = None,
     sensitivity: str | None = None,
+    include_profile: bool = False,
 ) -> _Run:
     if fmt not in ("png", "coco"):
         raise _fail(f"unknown format {fmt!r} (png or coco)")
@@ -110,8 +112,14 @@ def _run(
         raise _fail(str(e)) from e
     except (OSError, ValueError) as e:  # unreadable / malformed classes or palette JSON
         raise _fail(f"cannot read input file: {e}") from e
+    if include_profile:
+        cfg.include_profile_checks, cfg.sources["include_profile_checks"] = True, "cli"
+    if experimental:
+        cfg.experimental, cfg.sources["experimental"] = True, "cli"
     sel, ign = _split_ids(select), _split_ids(ignore)
-    checks = get_checks(sel, ign, experimental) if run_checks else []
+    checks = (
+        get_checks(sel, ign, cfg.experimental, cfg.include_profile_checks) if run_checks else []
+    )
     report_s004 = id_selected("S004", sel, ign) and run_checks
     result = run_pipeline(found.samples, checks, cfg, report_s004, workers=workers)
     return _Run(cfg, found.layout, result, tuple(c.id for c in checks), found.skipped_junk)
@@ -196,7 +204,18 @@ def check(
     ignore: Annotated[
         str | None, typer.Option("--ignore", help="Comma-separated check ids.")
     ] = None,
-    experimental: Annotated[bool, typer.Option("--experimental")] = False,
+    experimental: Annotated[
+        bool, typer.Option("--experimental", help="Also run experimental checks (G005).")
+    ] = False,
+    include_profile_checks: Annotated[
+        bool,
+        typer.Option(
+            "--include-profile-checks",
+            help="Also report the dataset-profile checks G004 (border contact) and T003 "
+            "(resolution outliers) as findings. Off by default: they describe the dataset, "
+            "not mask quality.",
+        ),
+    ] = False,
     workers: Annotated[
         int, typer.Option("--workers", min=1, help="Worker processes for pass 1 (1 = serial).")
     ] = 1,
@@ -281,7 +300,7 @@ def check(
         raise typer.Exit(0)
     run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
                palette, select, ignore, experimental, config_file, True, workers, background,
-               analysis_max_side, coco_json, sensitivity)  # fmt: skip
+               analysis_max_side, coco_json, sensitivity, include_profile_checks)  # fmt: skip
     res = run.result
     need_stats = json_out is not None or report is not None or bool(budget)
     stats, skipped = stats_for(res, run.cfg) if need_stats else ({}, "")
@@ -488,9 +507,10 @@ def stats(
     for s in res.samples:
         splits[s.split or "-"] = splits.get(s.split or "-", 0) + 1
     cs = class_stats(res)
+    prof = dataset_profile(res.records, run.cfg)
     if json_out is not None:
         data = {"n_samples": len(res.samples), "layout": run.layout, "splits": splits,
-                "skipped_junk": run.skipped_junk, **cs}  # fmt: skip
+                "skipped_junk": run.skipped_junk, "profile": prof, **cs}  # fmt: skip
         json_out.write_text(json.dumps(data, indent=2), encoding="utf-8")
     console.print(
         f"samples: {len(res.samples)} (layout {run.layout}, {len(res.records)} readable pairs)"
@@ -502,3 +522,6 @@ def stats(
     for k, v in cs["pixels"].items():
         table.add_row(k, run.cfg.classes.get(int(k), ""), str(v), f"{v / total:.4f}")
     console.print(table)
+    console.print("dataset profile (information, not findings):")
+    for line in profile_lines(prof):
+        console.print(f"  {line}")

@@ -90,6 +90,11 @@ class Config:
     # Component analysis runs on masks downscaled (nearest-neighbour) so the longer side is at
     # most this many pixels; 0 disables downscaling. Areas stay relative, see docs/checks.md.
     analysis_max_side: int = 1024
+    # Profile checks (G004 border contact, T003 resolution outliers) are off by default; their
+    # facts appear in the dataset profile instead. True turns them back on as findings.
+    include_profile_checks: bool = False
+    # Experimental checks (G005 jagged boundary) run only when this is true or --experimental.
+    experimental: bool = False
     thresholds: Thresholds = field(default_factory=Thresholds)
     # Frozen reference statistics written by `seglint calibrate` (None: statistics are computed
     # from the scanned dataset itself).
@@ -134,7 +139,8 @@ def parse_palette(raw: Any) -> dict[tuple[int, int, int], int]:
 
 
 _TOP_KEYS = {"ignore_index", "mask_suffix", "classes", "binary", "allow_empty_masks",
-             "thresholds", "background_index", "analysis_max_side"}  # fmt: skip
+             "thresholds", "background_index", "analysis_max_side", "include_profile_checks",
+             "experimental"}  # fmt: skip
 
 
 def _apply(cfg: Config, data: dict[str, Any], source: str) -> None:
@@ -144,7 +150,8 @@ def _apply(cfg: Config, data: dict[str, Any], source: str) -> None:
         raise ConfigError(f"unknown config keys: {', '.join(sorted(unknown))}")
     try:
         for key, conv in (("ignore_index", int), ("mask_suffix", str), ("binary", bool),
-                          ("background_index", int), ("allow_empty_masks", bool)):  # fmt: skip
+                          ("background_index", int), ("allow_empty_masks", bool),
+                          ("include_profile_checks", bool), ("experimental", bool)):  # fmt: skip
             if key in data:
                 setattr(cfg, key, conv(data[key]))
                 cfg.sources[key] = source

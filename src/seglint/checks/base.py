@@ -44,6 +44,7 @@ class Check(Protocol):
     default_severity: Severity
     scope: Literal["sample", "dataset"]
     experimental: bool
+    profile: bool
     run_on_incomplete: bool
 
     def run_sample(self, ctx: CheckContext, sample: Sample, image, mask) -> list[Issue]: ...
@@ -60,6 +61,9 @@ class BaseCheck:
     default_severity: Severity = Severity.WARNING
     scope: Literal["sample", "dataset"] = "sample"
     experimental: bool = False
+    # Profile checks describe the dataset (e.g. border contact, resolution spread) instead of
+    # judging mask quality: off by default, shown in the dataset profile, never in the budget.
+    profile: bool = False
     run_on_incomplete: bool = False  # run even if image/mask missing or unreadable
 
     def run_sample(self, ctx: CheckContext, sample: Sample, image, mask) -> list[Issue]:
@@ -144,13 +148,27 @@ def get_checks(
     select: list[str] | None = None,
     ignore: list[str] | None = None,
     experimental: bool = False,
+    include_profile: bool = False,
 ) -> list[Check]:
-    """Registered checks filtered by --select / --ignore (exact id or prefix like "S")."""
+    """Registered checks filtered by --select / --ignore (exact id or prefix like "S").
+
+    Experimental checks need ``experimental``. Profile checks need ``include_profile`` or an
+    exact id in ``select`` (``--select G004``).
+    """
     load_builtin_checks()
     out = []
     for cid in sorted(_REGISTRY):
         c = _REGISTRY[cid]
-        if (c.experimental and not experimental) or not id_selected(cid, select, ignore):
+        if c.experimental and not experimental:
+            continue
+        if getattr(c, "profile", False) and not (include_profile or cid in (select or ())):
+            continue
+        if not id_selected(cid, select, ignore):
             continue
         out.append(c)
     return out
+
+
+def profile_check_ids() -> set[str]:
+    load_builtin_checks()
+    return {cid for cid, c in _REGISTRY.items() if getattr(c, "profile", False)}

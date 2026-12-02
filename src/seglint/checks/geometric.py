@@ -198,26 +198,36 @@ class G003(_RelativeTier, BaseCheck):
         return out
 
 
+def border_touch(cfg, record) -> tuple[dict[int, int], float]:
+    """Per class, how many non-speckle components touch the image border, and the largest share
+    of a touching component's outline that lies on the border (0..1)."""
+    gw, gh = record.comp_width or record.width, record.comp_height or record.height
+    touching: dict[int, int] = {}
+    worst = 0.0
+    for cls, comps in _fg_components(cfg, record):
+        lim = speckle_limit(cfg, record, cls)
+        for c in comps:
+            if c.area <= lim:
+                continue
+            x, y, w, h = c.bbox
+            if x == 0 or y == 0 or x + w >= gw or y + h >= gh:
+                touching[cls] = touching.get(cls, 0) + 1
+                if c.perimeter > 0:
+                    worst = max(worst, c.border_perimeter / c.perimeter)
+    return touching, worst
+
+
 @register
 class G004(BaseCheck):
+    """Border contact. A PROFILE check: off by default (see docs/checks.md, "Dataset profile");
+    border contact is reported as a dataset-profile fact instead."""
+
     id = "G004"
     default_severity = Severity.INFO
+    profile = True
 
     def run_record(self, ctx, record):
-        cfg = ctx.config
-        gw, gh = record.comp_width or record.width, record.comp_height or record.height
-        touching: dict[int, int] = {}
-        worst = 0.0
-        for cls, comps in _fg_components(cfg, record):
-            lim = speckle_limit(cfg, record, cls)
-            for c in comps:
-                if c.area <= lim:
-                    continue
-                x, y, w, h = c.bbox
-                if x == 0 or y == 0 or x + w >= gw or y + h >= gh:
-                    touching[cls] = touching.get(cls, 0) + 1
-                    if c.perimeter > 0:
-                        worst = max(worst, c.border_perimeter / c.perimeter)
+        touching, worst = border_touch(ctx.config, record)
         if not touching:
             return []
         return [

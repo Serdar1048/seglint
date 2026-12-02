@@ -188,29 +188,41 @@ class T002(BaseCheck):
         return issues
 
 
+def resolution_outliers(records, th) -> tuple[dict[int, list[str]], dict[int, float], tuple]:
+    """Indices of records whose image size/aspect is a robust outlier, the features that made
+    them one, their worst |z|, and the median (width, height)."""
+    if len(records) < 3:
+        return {}, {}, (0, 0)
+    h = np.array([r.height for r in records], dtype=np.float64)
+    w = np.array([r.width for r in records], dtype=np.float64)
+    feats = {"area": np.log(h * w), "aspect": np.log(w / h)}
+    min_dev = math.log1p(th.resolution_min_rel_dev)
+    flagged: dict[int, list[str]] = {}
+    worst: dict[int, float] = {}
+    for name, x in feats.items():
+        z = robust_z(x)
+        dev = np.abs(x - np.median(x))
+        for i in np.flatnonzero((np.abs(z) > th.resolution_mad_z) & (dev >= min_dev)):
+            flagged.setdefault(int(i), []).append(name)
+            worst[int(i)] = max(worst.get(int(i), 0.0), float(abs(z[i])))
+    return flagged, worst, (int(np.median(w)), int(np.median(h)))
+
+
 @register
 class T003(BaseCheck):
+    """Resolution outliers. A PROFILE check: off by default; the resolution spread is reported
+    as a dataset-profile fact instead (image size says nothing about mask quality)."""
+
     id = "T003"
     default_severity = Severity.INFO
     scope = "dataset"
+    profile = True
 
     def run_dataset(self, ctx, records):
         if len(records) < 3:
             return []
         th = ctx.config.thresholds
-        h = np.array([r.height for r in records], dtype=np.float64)
-        w = np.array([r.width for r in records], dtype=np.float64)
-        feats = {"area": np.log(h * w), "aspect": np.log(w / h)}
-        min_dev = math.log1p(th.resolution_min_rel_dev)
-        flagged: dict[int, list[str]] = {}
-        worst: dict[int, float] = {}
-        for name, x in feats.items():
-            z = robust_z(x)
-            dev = np.abs(x - np.median(x))
-            for i in np.flatnonzero((np.abs(z) > th.resolution_mad_z) & (dev >= min_dev)):
-                flagged.setdefault(int(i), []).append(name)
-                worst[int(i)] = max(worst.get(int(i), 0.0), float(abs(z[i])))
-        med = (int(np.median(w)), int(np.median(h)))
+        flagged, worst, med = resolution_outliers(records, th)
         return [
             self.issue(
                 records[i],
