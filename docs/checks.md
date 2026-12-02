@@ -108,7 +108,10 @@ per non-background class, 8-connected components with area, bbox, perimeter and 
   mask is downscaled with nearest-neighbour before component analysis; class pixel counts and the
   structural checks (S003 etc.) stay at true size. Every area limit is a fraction of the grid
   area, so it does not depend on the scale; the absolute floor of 4 px in G002 is in grid pixels.
-  Consequence: components smaller than the downscale stride can vanish (measured below).
+  Consequence: components smaller than the downscale stride can vanish, and nearest-neighbour
+  sampling can also split a connected mask into fragments (an artifact); G002/G003 therefore
+  confirm their candidates at true resolution (see "Pre-tour revision" below, which supersedes
+  the ISIC numbers of G002/G003 in this part that were measured on the grid only).
   `--analysis-max-side 0` disables it. Perimeter ratios are resolution dependent, so G005
   compares masks on comparable grids.
 - Dataset-scope checks (T002-T004, G005) run in pass 2 over the records only.
@@ -200,7 +203,7 @@ than the stride can be dropped; specks defined relative to the image area are al
 - Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 0 flagged; injection (12
   disks) 98/98 injectable.
 
-### G002 - speckle noise (WARNING)
+### G002 - speckle noise (WARNING from 3 specks per class, else INFO)
 - Catches: components with area <= `max(4, speckle_max_area_frac * grid area)` (grid pixels).
 - Threshold: `speckle_max_area_frac = 1e-4` (spec default). Measured ISIC flag rate by value: 0
   (only the 4 px floor) 15.3%, 1e-5 15.7%, 3e-5 16.2%, 1e-4 16.4%, 3e-4 16.5%, 1e-3 16.5%. The
@@ -208,11 +211,12 @@ than the stride can be dropped; specks defined relative to the image area are al
   critical; 1e-4 kept. Synthetic: clean masks have 0 specks, injected ones 3-6 specks of 1-4 px.
 - False-positive risk: tiny legitimate objects; if the only component of a class is tiny it is
   still reported. On ISIC about 16% of masks carry stray components, so expect many hits.
-- Measured: synthetic recall 80/80, 0/1200 clean false alarms; ISIC 16.4% flagged; injection
+- Measured (grid only, SUPERSEDED: see "Pre-tour revision"): synthetic recall 80/80, 0/1200
+  clean false alarms; ISIC 16.4% flagged (all downscale artifacts); injection
   (5 specks of 3e-5 of the area) 100/100; 2x2 px specks at true size: 80/100 with the 1024 px
   analysis grid, 100/100 without.
 
-### G003 - small holes (INFO)
+### G003 - small holes (INFO; WARNING from 1000 holes per class)
 - Catches: holes inside a class with area <= `small_hole_max_area_frac * grid area`, found via
   the `findContours` (RETR_CCOMP) hierarchy, exact area from the complement's components.
 - Threshold: `small_hole_max_area_frac = 5e-4`. Measured ISIC flag rate by value: 1e-5 15.8%,
@@ -225,8 +229,8 @@ than the stride can be dropped; specks defined relative to the image area are al
 - Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 16.0%; injection 100/100.
 
 ### G004 - mask touches the image border (INFO)
-- Catches: a non-speckle component whose bounding box touches the image edge; score = share of
-  foreground in such components.
+- Catches: a non-speckle component whose bounding box touches the image edge; score = share of the
+  outline cut by the edge (revised, see the pre-tour section; was share of foreground).
 - Threshold: none (any contact counts), so nothing to tune; the measurement is the ISIC rate.
 - False-positive risk: high where objects are routinely cropped (ISIC: 8.8% of masks) or fill the
   frame; it says "possibly cropped", not "wrong".
@@ -236,7 +240,8 @@ than the stride can be dropped; specks defined relative to the image area are al
 ### G005 - jagged boundary (WARNING, scope: dataset)
 - Catches: components (speckles excluded) whose `perimeter / sqrt(area)` (perimeter from
   `cv2.arcLength`) has a robust z-score (median/MAD, per class, over the whole dataset) above
-  `jagged_mad_z`. One finding per sample and class (worst component). Skipped for classes with
+  `jagged_mad_z`. One finding per sample and class; only the largest component per class is judged (revised,
+  see the pre-tour section). Skipped for classes with
   fewer than 20 components. It is dataset scope (not per sample as in the spec table) because
   the reference is the dataset median; it still reads records only.
 - Threshold: `jagged_mad_z = 10` (spec default was 3.5). Measured ISIC flagged share by value:
@@ -260,6 +265,89 @@ than the stride can be dropped; specks defined relative to the image area are al
   analysis grid only if they exceed it).
 - Measured: synthetic recall 80/80, 0/1200 clean false alarms.
 
+## Pre-tour revision (PROVISIONAL, measured on ISIC 2018 Task 1, 2594 masks)
+
+Everything here is a first revision after looking at real data; the tier values are provisional
+and not validated on a second dataset. "Flag rate" = share of masks with at least one finding.
+Reproduce with `docs/benchmarks.md` (ISIC masks, binary 0/255); counts below are aggregate.
+
+### 1. Downscaling creates G002/G003 findings that do not exist at true resolution
+Random 200 masks (`numpy.random.default_rng(0).choice(2594, 200, replace=False)` over the
+sorted file list; 143 of them are longer than 1024 px), flags at true resolution vs the old
+default grid (`analysis_max_side=1024`, nearest-neighbour):
+
+| check | flagged full res | flagged 1024 | both | only full | only 1024 | Jaccard |
+|---|---|---|---|---|---|---|
+| G002 | 0 (0%) | 31 (15.5%) | 0 | 0 | 31 | 0.00 |
+| G003 | 29 (14.5%) | 31 (15.5%) | 29 | 0 | 2 | 0.94 |
+
+Over all 2594: G002 0 at full res vs 426 at 1024 (every one is an artifact: a connected mask is
+cut into fragments by the nearest-neighbour sampling of thin or ragged outlines); G003 321 vs 415
+(320 common, 1 only full, 95 only 1024, Jaccard 0.77). Nothing is lost by downscaling in G002;
+G003 loses 1 of 321. Alternatives (flagged G002/G003; agreement with full res on the 200):
+nearest 1536 px 31/31, nearest 2048 px 30/30 (all 2594: 395/399), area-average then >=0.5
+(28/31; 384/388 on all), max-pool (any pixel, 0/31 on 200; G002 0 on all 2594 but G003 428 with
+7 missed and 114 extra). No downscaling method or side length removes the artifacts, so
+downscaling by itself is not the fix.
+
+**Change (not a new default of `analysis_max_side`; it stays 1024):** when the grid is a
+downscale and shows a speckle or a small hole (candidate, 459 of 2594 masks = 17.7%), pass 1
+re-extracts that mask's components at true resolution (`SampleRecord.fine_components`) and
+G002/G003 use them, with their area limits relative to the true area. G001, G004, G005 keep the
+grid (comparable resolution for G005). Result on all 2594: G002 0 = full res (0 differences);
+G003 320 vs 321 at full res (1 missed, 0 extra); identical on the 200. Cost (200 masks, 1
+process, masks preloaded, `build_record` only): 24.5 s before, 37.6 s now (+53%), 58.5 s at full
+resolution everywhere; image decoding and hashing, which dominate a real run, are unchanged.
+Caveat: a speck smaller than the stride that the grid dropped is still not found (the earlier
+2x2 px injection recall of 80/100 is unchanged).
+
+### 2. Count-based severity tiers (new thresholds)
+G002 and G003 report WARNING when a class has at least N specks / small holes, else INFO.
+Old behaviour: G002 always WARNING, G003 always INFO.
+
+| threshold | old | new (provisional) |
+|---|---|---|
+| `speckle_warn_count` (G002) | not existing (always WARNING = N 1) | 3 |
+| `small_hole_warn_count` (G003) | not existing (always INFO) | 1000 |
+
+G002 on ISIC at true resolution flags no mask, so the real-data distribution is empty and N=3
+is not calibrated on ISIC: it is the smallest injected speck count of the synthetic set (3-6)
+and keeps a lone one or two stray pixels at INFO. For information the old grid-only counts
+(artifacts): p50 7, p75 21, p90 43, p95 62, p99 116, max 201.
+
+G003 at true resolution, 320 flagged masks, holes per mask: p50 267, p75 1030, p90 1877, p95
+2526, p99 3481, max 5376. Histogram (1 / 2 / 3 / 4 / 5 / 6-7 / 8-10 / 11-20 / 21-50 / 51+ holes):
+3 / 2 / 1 / 0 / 3 / 3 / 5 / 12 / 20 / 271. Candidate N:
+
+| N | 1 | 5 | 10 | 50 | 100 | 300 | 500 | 1000 | 2000 |
+|---|---|---|---|---|---|---|---|---|---|
+| WARNING | 320 | 314 | 304 | 273 | 226 | 156 | 132 | 86 | 31 |
+| INFO | 0 | 6 | 16 | 47 | 94 | 164 | 188 | 234 | 289 |
+
+N=1000 keeps WARNING at 3.3% of the dataset (86 masks); it is a choice by list length (G005 lists 1.0%), not a proven boundary. Warning: the count at true resolution
+depends on the image size (rank correlation with megapixels 0.72; median holes per flagged mask
+12 at 0.5-2 Mpx, 98 at 2-8 Mpx, 614 above 8 Mpx; 228 of the 320 flagged masks are above 8 Mpx), so
+a fixed N is partly a resolution filter. Both values are per-class overridable.
+
+### 3. G005 vs G002/G003, and the largest-component rule
+Before (grid components, all non-speckle components judged): 25 masks flagged (0.96%). All 25
+also carried G002 and G003 findings of the grid-only kind (100%, against 16.4% / 16.0% base
+rates, but those were artifacts of fragmenting outlines); 16 of 25 (64%) had two or more
+non-speckle components (base rate 1.5%). So it largely caught multi-part masks and ragged outlines
+that fragment under downscaling. Change: G005 now judges only the largest component per class.
+After: 27 flagged (1.04%), 24 in common with the old 25. Overlap now: with G002 0 (G002 flags
+nothing at true resolution), with G003 (confirmed) 26 of 27 (96%). G005 is therefore not
+independent of G003 (both read a ragged outline), but no longer depends on fragments.
+Synthetic (2 seeds): recall 100% (8/8 each) for G005, clean false alarms 0/120 for every G check.
+
+### 4. G004 score
+Old: score always 1.0 (share of foreground in touching components, which was 1 for one object).
+New: the largest share of a touching component's outline that runs along the image edge
+(`border_perimeter / perimeter`; both from `cv2.findContours` points: a segment counts when both
+ends lie on the same edge). Known shape: a 50x50 square on one edge 49/196 = 0.25, in a corner
+98/196 = 0.5, a mask that fills the frame 1.0 (`tests/test_geometric.py`). ISIC (228 flagged)
+scores: min 0.0, p10 0.005, p25 0.02, p50 0.06, p75 0.14, p90 0.27, max 0.81.
+
 ## Cross-check summary (synthetic, 10 seeds, 120 clean + 46 injected samples each)
 
 Recall is 100% for every T/G check (acceptance: >= 90%) and none of the 1200 clean samples is
@@ -273,10 +361,10 @@ and clean false alarms <= 1% on two seeds.
 
 | check | flagged samples | share |
 |---|---|---|
-| G002 speckle | 426 | 16.4% |
-| G003 small holes | 415 | 16.0% |
+| G002 speckle | 0 (was 426 = 16.4% on the grid only, artifacts) | 0% |
+| G003 small holes | 320 (was 415 = 16.0% on the grid only) | 12.3% |
 | G004 border | 228 | 8.8% |
-| G005 jagged | 25 | 1.0% |
+| G005 jagged | 27 (was 25 before the largest-component rule) | 1.0% |
 | T003 resolution | 7 | 0.27% |
 | G001, T001, T002, T004 | 0 | 0% |
 

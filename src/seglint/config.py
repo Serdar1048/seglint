@@ -24,6 +24,8 @@ class Thresholds:
     near_dup_hamming: int = 4
     jagged_mad_z: float = 10.0
     small_hole_max_area_frac: float = 0.0005
+    speckle_warn_count: int = 3
+    small_hole_warn_count: int = 1000
     rare_class_pixel_frac: float = 0.0003
     resolution_mad_z: float = 5.0
     resolution_min_rel_dev: float = 0.5

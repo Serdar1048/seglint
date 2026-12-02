@@ -12,16 +12,30 @@ import math
 
 import numpy as np
 
+from seglint.checks._limits import SPECKLE_MIN_AREA, hole_limit
+from seglint.checks._limits import speckle_limit as _speckle_limit
 from seglint.checks._robust import robust_z
 from seglint.checks.base import BaseCheck, register
 from seglint.models import Severity
 
-SPECKLE_MIN_AREA = 4  # px floor of the G002 limit (spec 5.3)
+__all__ = ["SPECKLE_MIN_AREA", "speckle_limit"]
 
 
 def speckle_limit(cfg, record, cls: int) -> float:
-    return max(
-        SPECKLE_MIN_AREA, cfg.thresholds.for_class(cls, "speckle_max_area_frac") * record.grid_area
+    """G002 limit on the record's analysis grid."""
+    return _speckle_limit(cfg, cls, record.grid_area)
+
+
+def _small_view(record):
+    """(components, area, height, width) used for the speckle/hole checks G002 and G003: the
+    true-resolution confirmation when the pipeline made one, else the analysis grid."""
+    if record.fine_components is not None:
+        return record.fine_components, record.fine_area, record.height, record.width
+    return (
+        record.components,
+        record.grid_area,
+        record.comp_height or record.height,
+        record.comp_width or record.width,
     )
 
 
@@ -60,22 +74,28 @@ class G001(BaseCheck):
 
 @register
 class G002(BaseCheck):
+    """Severity tiers: WARNING from `speckle_warn_count` specks in a class, else INFO."""
+
     id = "G002"
     default_severity = Severity.WARNING
 
     def run_record(self, ctx, record):
         cfg, out = ctx.config, []
-        for cls, comps in _fg_components(cfg, record):
-            lim = speckle_limit(cfg, record, cls)
+        comps_by_cls, area, h, w = _small_view(record)
+        for cls, comps in sorted(comps_by_cls.items()):
+            if cls == cfg.background_index:
+                continue
+            lim = _speckle_limit(cfg, cls, area)
             areas = sorted(c.area for c in comps if c.area <= lim)
             if areas:
+                warn = cfg.thresholds.for_class(cls, "speckle_warn_count")
                 out.append(
                     self.issue(
                         record,
                         f"class {cls} has {len(areas)} tiny component(s) (<= {lim:.0f} px on the "
-                        f"{record.comp_width or record.width}x{record.comp_height or record.height}"
-                        " analysis grid); possible speckle noise (suspicious)",
+                        f"{w}x{h} grid); possible speckle noise (suspicious)",
                         len(areas) / (len(areas) + 3),
+                        severity=Severity.WARNING if len(areas) >= warn else Severity.INFO,
                         cls=cls,
                         n_specks=len(areas),
                         areas=areas[:20],
@@ -87,23 +107,28 @@ class G002(BaseCheck):
 
 @register
 class G003(BaseCheck):
+    """Severity tiers: WARNING from `small_hole_warn_count` small holes in a class, else INFO."""
+
     id = "G003"
     default_severity = Severity.INFO
 
     def run_record(self, ctx, record):
         cfg, out = ctx.config, []
-        for cls, comps in _fg_components(cfg, record):
-            lim = max(
-                1.0, cfg.thresholds.for_class(cls, "small_hole_max_area_frac") * record.grid_area
-            )
+        comps_by_cls, area, _, _ = _small_view(record)
+        for cls, comps in sorted(comps_by_cls.items()):
+            if cls == cfg.background_index:
+                continue
+            lim = hole_limit(cfg, cls, area)
             small = sorted(a for c in comps for a in c.hole_areas if a <= lim)
             if small:
+                warn = cfg.thresholds.for_class(cls, "small_hole_warn_count")
                 out.append(
                     self.issue(
                         record,
                         f"class {cls} has {len(small)} small hole(s) (<= {lim:.0f} px); "
                         "possible annotation gaps (suspicious)",
                         len(small) / (len(small) + 3),
+                        severity=Severity.WARNING if len(small) >= warn else Severity.INFO,
                         cls=cls,
                         n_holes=len(small),
                         areas=small[:20],
@@ -122,17 +147,17 @@ class G004(BaseCheck):
         cfg = ctx.config
         gw, gh = record.comp_width or record.width, record.comp_height or record.height
         touching: dict[int, int] = {}
-        total = cut = 0
+        worst = 0.0
         for cls, comps in _fg_components(cfg, record):
             lim = speckle_limit(cfg, record, cls)
             for c in comps:
                 if c.area <= lim:
                     continue
-                total += c.area
                 x, y, w, h = c.bbox
                 if x == 0 or y == 0 or x + w >= gw or y + h >= gh:
                     touching[cls] = touching.get(cls, 0) + 1
-                    cut += c.area
+                    if c.perimeter > 0:
+                        worst = max(worst, c.border_perimeter / c.perimeter)
         if not touching:
             return []
         return [
@@ -140,7 +165,7 @@ class G004(BaseCheck):
                 record,
                 f"mask touches the image border (classes {sorted(touching)}); the object may be "
                 "cropped (suspicious, often harmless)",
-                cut / total if total else 0.0,
+                worst,
                 classes=sorted(touching),
                 n_components=sum(touching.values()),
             )
@@ -160,10 +185,13 @@ class G005(BaseCheck):
             if not r.valid_labels:
                 continue
             for cls, comps in _fg_components(cfg, r):
-                lim = speckle_limit(cfg, r, cls)
-                for c in comps:
-                    if c.area > lim and c.perimeter > 0:
-                        per_class.setdefault(cls, []).append((r, c.perimeter / math.sqrt(c.area)))
+                if not comps:
+                    continue
+                # only the largest component per class: a fragment's perimeter/sqrt(area) says
+                # "fragmented" (G001/G002), not "ragged outline"
+                c = max(comps, key=lambda k: k.area)
+                if c.area > speckle_limit(cfg, r, cls) and c.perimeter > 0:
+                    per_class.setdefault(cls, []).append((r, c.perimeter / math.sqrt(c.area)))
         out = []
         for cls, items in sorted(per_class.items()):
             if len(items) < MIN_COMPONENTS:

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from seglint.checks._limits import has_small_features
 from seglint.checks.base import Check, CheckContext, checks_by_id
 from seglint.config import Config
 from seglint.loaders.png_masks import load_image, load_mask
@@ -58,6 +59,19 @@ def downscale_mask(mask: np.ndarray, max_side: int) -> np.ndarray:
     return cv2.resize(mask, (nw, nh), interpolation=cv2.INTER_NEAREST)
 
 
+def _border_length(contour: np.ndarray, w: int, h: int) -> float:
+    """Arc length of the closed contour that runs along one image edge (both ends on that edge)."""
+    p = contour[:, 0, :].astype(np.int64)
+    if p[:, 0].min() > 0 and p[:, 1].min() > 0 and p[:, 0].max() < w - 1 and p[:, 1].max() < h - 1:
+        return 0.0
+    q = np.roll(p, -1, axis=0)
+    seg = np.hypot(*(q - p).T.astype(np.float64))
+    on_edge = np.zeros(len(p), bool)
+    for axis, edge in ((0, 0), (0, w - 1), (1, 0), (1, h - 1)):
+        on_edge |= (p[:, axis] == edge) & (q[:, axis] == edge)
+    return float(seg[on_edge].sum())
+
+
 def extract_components(
     mask: np.ndarray, ignore_index: int, skip: Collection[int] = ()
 ) -> dict[int, list[ComponentStat]]:
@@ -75,13 +89,16 @@ def extract_components(
         binm = (mask == cls).astype(np.uint8)
         n, labels, stats, _ = cv2.connectedComponentsWithStats(binm, connectivity=8)
         perim = [0.0] * n
+        bperim = [0.0] * n
         holes: list[list[int]] = [[] for _ in range(n)]
         contours, hier = cv2.findContours(binm, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
         has_holes = False
         for i, c in enumerate(contours):
             if hier[0][i][3] == -1:  # outer contour
                 x, y = c[0][0]
-                perim[int(labels[y, x])] += float(cv2.arcLength(c, True))
+                lab = int(labels[y, x])
+                perim[lab] += float(cv2.arcLength(c, True))
+                bperim[lab] += _border_length(c, w, h)
             else:
                 has_holes = True
         if has_holes:
@@ -99,6 +116,7 @@ def extract_components(
                 perim[i],
                 len(holes[i]),
                 tuple(holes[i]),
+                bperim[i],
             )
             for i in range(1, n)
         ]
@@ -114,16 +132,21 @@ def build_record(sample: Sample, mask: np.ndarray, cfg: Config) -> SampleRecord:
     m2 = mask[..., 0] if multichannel else mask
     pix = class_counts(m2, cfg.ignore_index)
     comps: dict[int, list[ComponentStat]] = {}
+    fine: dict[int, list[ComponentStat]] | None = None
     gh, gw = m2.shape
     if not multichannel:
         grid = downscale_mask(m2, cfg.analysis_max_side)
         gh, gw = grid.shape
         skip = () if cfg.background_index < 0 else (cfg.background_index,)
         comps = extract_components(grid, cfg.ignore_index, skip)
+        if grid.shape != m2.shape and has_small_features(cfg, comps, gh * gw):
+            # Confirm speckle/hole candidates at true resolution (the downscale can fragment a
+            # connected mask); only ~1 in 5 ISIC masks needs this extra pass.
+            fine = extract_components(m2, cfg.ignore_index, skip)
     sha = _sha256(sample.image_path) if sample.image_path else ""
     return SampleRecord(
         sample.id, sample.split, m2.shape[0], m2.shape[1], pix, comps, sha,
-        comp_height=gh, comp_width=gw, valid_labels=not multichannel,
+        comp_height=gh, comp_width=gw, fine_components=fine, valid_labels=not multichannel,
     )  # fmt: skip
 
 

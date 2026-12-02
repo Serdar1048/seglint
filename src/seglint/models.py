@@ -47,6 +47,9 @@ class ComponentStat:
     perimeter: float  # cv2.arcLength of the closed outer contour, in analysis-grid pixels
     n_holes: int = 0
     hole_areas: tuple[int, ...] = ()  # pixel area of each hole (enclosed non-class region)
+    # Length of the outer contour that runs along the image border (same unit as `perimeter`);
+    # border_perimeter / perimeter is the share of the outline that is cut by the image edge.
+    border_perimeter: float = 0.0
 
 
 @dataclass
@@ -66,8 +69,18 @@ class SampleRecord:
     # its longer side exceeds `analysis_max_side`); 0 means "same as height/width".
     comp_height: int = 0
     comp_width: int = 0
+    # Components at the TRUE mask resolution, only filled when the analysis grid is a downscale
+    # and the grid showed a speckle or a small hole (candidate). G002/G003 then use these instead
+    # of the grid components, because nearest-neighbour downscaling splits connected masks into
+    # fragments (artifact). None: the grid components are used as they are.
+    fine_components: dict[int, list[ComponentStat]] | None = None
     # False for multichannel masks without a palette: pixel counts/components are meaningless.
     valid_labels: bool = True
+
+    @property
+    def fine_area(self) -> int:
+        """Pixel count of the true-resolution mask."""
+        return self.height * self.width
 
     @property
     def grid_area(self) -> int:

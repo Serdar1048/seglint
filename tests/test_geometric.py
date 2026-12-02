@@ -7,7 +7,7 @@ import pytest
 from seglint.checks.base import CheckContext
 from seglint.checks.geometric import G001, G002, G003, G004, G005
 from seglint.config import Config
-from seglint.models import ComponentStat, SampleRecord
+from seglint.models import ComponentStat, SampleRecord, Severity
 from seglint.pipeline import build_record, downscale_mask, extract_components
 
 
@@ -156,6 +156,74 @@ def test_g002_reports_counts_and_areas():
     assert issue.data["n_specks"] == 2 and issue.data["areas"] == [1, 1]
 
 
+def specks(n, size=300):
+    m = rect(size, size, 100, 100, 100, 100)
+    for k in range(n):
+        m[5, 5 + 4 * k] = 1
+    return m
+
+
+def test_g002_severity_tiers_by_speck_count():
+    assert Config().thresholds.speckle_warn_count == 3
+    assert [run(G002(), specks(n))[0].severity for n in (1, 2, 3, 6)] == [
+        Severity.INFO, Severity.INFO, Severity.WARNING, Severity.WARNING,
+    ]  # fmt: skip
+    cfg = Config()
+    cfg.thresholds.per_class = {1: {"speckle_warn_count": 1}}
+    assert run(G002(), specks(1), cfg)[0].severity == Severity.WARNING
+
+
+def holes(n):
+    m = rect(300, 300, 20, 20, 250, 250)
+    for k in range(n):
+        m[40, 40 + 4 * k] = 0
+    return m
+
+
+def test_g003_severity_tiers_by_hole_count():
+    cfg = Config()
+    cfg.thresholds.small_hole_warn_count = 4
+    got = [run(G003(), holes(n), cfg)[0] for n in (1, 3, 4, 9)]
+    assert [i.severity for i in got] == [Severity.INFO] * 2 + [Severity.WARNING] * 2
+    assert [i.data["n_holes"] for i in got] == [1, 3, 4, 9]
+    assert run(G003(), holes(2))[0].severity == Severity.INFO  # default tier is high
+
+
+def tentacle_mask():
+    """Disk with a 1 px wide wavy tentacle: one connected component at true size, but the
+    nearest-neighbour downscale to 1024 px cuts the tentacle into tiny fragments."""
+    m = np.zeros((2000, 2000), np.uint8)
+    cv2.circle(m, (1000, 1000), 500, 1, -1)
+    pts = np.array([[1500 + x, 1000 + int(40 * np.sin(x / 30))] for x in range(400)], np.int32)
+    cv2.polylines(m, [pts.reshape(-1, 1, 2)], False, 1, 1)
+    return m
+
+
+def test_downscale_fragments_are_not_reported_as_specks():
+    m = tentacle_mask()
+    assert len(extract_components(m, 255)[1]) == 1  # true resolution: one component
+    rec = record_from(m)
+    assert rec.comp_height == 1024 and len(rec.components[1]) > 10  # the grid shows fragments
+    assert rec.fine_components is not None and len(rec.fine_components[1]) == 1
+    assert not G002().run_record(CheckContext(Config()), rec)
+    # without the confirmation the fragments would be flagged
+    rec.fine_components = None
+    assert G002().run_record(CheckContext(Config()), rec)
+
+
+def test_real_specks_survive_the_true_resolution_confirmation():
+    m = rect(2000, 2000, 500, 500, 800, 800)
+    for k in range(5):
+        m[20:23, 20 + 10 * k : 23 + 10 * k] = 1  # 3x3 specks survive the stride-2 downscale
+    (issue,) = run(G002(), m)
+    assert issue.data["n_specks"] == 5 and issue.severity == Severity.WARNING
+    assert record_from(m).fine_components is not None
+
+
+def test_no_confirmation_when_the_mask_is_not_downscaled():
+    assert record_from(specks(4)).fine_components is None
+
+
 # --- G003 --------------------------------------------------------------------------------------
 
 
@@ -188,7 +256,30 @@ def test_g004_interior_object_is_fine_and_speckle_on_border_ignored():
     assert not run(G004(), m)
     m = rect(150, 150, 0, 40, 50, 50)
     (issue,) = run(G004(), m)
-    assert issue.data["classes"] == [1] and issue.score == 1.0
+    assert issue.data["classes"] == [1]
+    assert issue.score == pytest.approx(49 / 196)  # see the exact-fraction tests below
+
+
+def test_border_perimeter_is_exact_for_known_shapes():
+    def frac(m):
+        c = extract_components(m, 255)[1][0]
+        return c.border_perimeter / c.perimeter
+
+    assert frac(rect(150, 150, 0, 50, 50, 50)) == pytest.approx(49 / 196)  # one side of a square
+    assert frac(rect(150, 150, 0, 0, 50, 50)) == pytest.approx(98 / 196)  # corner: two sides
+    assert frac(rect(150, 150, 0, 0, 150, 150)) == pytest.approx(1.0)  # fills the frame
+    assert frac(rect(150, 150, 40, 40, 50, 50)) == 0.0  # interior object
+
+
+def test_g004_score_is_the_cut_share_of_the_outline():
+    scores = [
+        run(G004(), rect(150, 150, y, x, 50, 50))[0].score
+        for y, x in ((0, 50), (0, 0), (100, 100), (50, 100))
+    ]
+    assert scores == [pytest.approx(0.25), pytest.approx(0.5), pytest.approx(0.5), 0.25]
+    assert scores[1] > scores[0]  # more of the outline cut -> ranked higher
+    full = run(G004(), rect(150, 150, 0, 0, 150, 150))[0].score
+    assert full == pytest.approx(1.0)
 
 
 # --- G005 --------------------------------------------------------------------------------------
@@ -224,6 +315,17 @@ def test_g005_flags_jagged_using_arclength_ratio():
     expected = cv2.arcLength(contours[0], True) / math.sqrt(area)
     assert issues[0].data["ratio"] == pytest.approx(expected)
     assert issues[0].data["robust_z"] > Config().thresholds.jagged_mad_z
+
+
+def test_g005_judges_the_largest_component_only():
+    # a clean big blob plus ragged fragments just above the speckle limit: not a ragged outline
+    base = rect(100, 100, 10, 10, 30, 30)
+    frag = np.zeros((100, 100), np.uint8)
+    frag[60:80:2, 60:80] = 1
+    frag[60:80, 60:62] = 1  # comb fragment, 20 x 20
+    assert not G005().run_dataset(CheckContext(Config()), dataset_records(base | frag))
+    # the same comb as the largest component is still found
+    assert G005().run_dataset(CheckContext(Config()), dataset_records(comb()))
 
 
 def test_g005_needs_enough_components_and_clean_set_is_quiet():
