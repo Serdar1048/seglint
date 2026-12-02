@@ -108,8 +108,10 @@ either direction.
 panels, not a measured cause): several masks labelled problematic but not flagged are coarse
 polygons that cover much more than the lesion, or a mask placed over the wrong area. Such masks are
 geometrically clean (one smooth component, no holes, no specks), so the model-free geometric
-checks have nothing to see. Detecting them needs the image content (see the experimental
-alignment check, M001), not the mask shape alone.
+checks have nothing to see. Detecting them needs the image content, not the mask shape alone.
+Image-mask agreement (the planned check M001) is **out of scope for v0.1 by design**; it is not
+implemented (see the scope note at the top of this section and
+[M001 in docs/checks.md](checks.md#m001---image-mask-alignment-out-of-scope-v01)).
 
 **What the noisy flags looked like** (again a reading, not a measurement): G003/G005 often fire on
 finely detailed outlines; a detailed annotation of an irregular lesion produces small boundary
