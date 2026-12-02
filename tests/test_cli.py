@@ -142,3 +142,23 @@ def test_stats(dataset, tmp_path):
     assert data["n_samples"] == 4 and data["splits"] == {"train": 2, "val": 2}
     assert "samples: 4" in r.output
     assert runner.invoke(app, ["stats", str(tmp_path / "nope")]).exit_code == 2
+
+
+def test_check_on_synthetic_dataset_end_to_end(tmp_path):
+    from .fixtures.make_dataset import CLASSES, INJECTIONS, make_dataset
+
+    gt = make_dataset(tmp_path / "ds", seed=0)
+    (tmp_path / "classes.json").write_text(json.dumps({str(k): v for k, v in CLASSES.items()}))
+    out = tmp_path / "o.json"
+    args = ["check", str(tmp_path / "ds"), "--classes", str(tmp_path / "classes.json")]
+    r = runner.invoke(app, [*args, "--json", str(out)])
+    assert r.exit_code == 1, r.output  # ERROR-level issues present
+    rep = json.loads(out.read_text())
+    assert rep["summary"]["n_samples"] == gt.n_samples
+    assert rep["summary"]["by_check"] == {k: n for k, (n, _) in INJECTIONS.items()}
+    for check, sids in gt.by_check.items():
+        assert {i["sample_id"] for i in rep["issues"] if i["check_id"] == check} == sids
+    # warnings alone (S006-S008) do not fail the default run
+    r = runner.invoke(app, [*args, "--select", "S006,S007,S008"])
+    assert r.exit_code == 0, r.output
+    assert runner.invoke(app, [*args, "--select", "S006", "--fail-on", "warning"]).exit_code == 1
