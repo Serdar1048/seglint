@@ -522,7 +522,7 @@ def _plots(results: list[dict], plot_dir: Path) -> None:
         ("detect_rule_ii", "perturb_detection.png", "Detection rate, rule (ii)"),
         ("auroc", "perturb_auroc.png", "AUROC (original vs perturbed)"),
     ):
-        fig, ax = plt.subplots(figsize=(7.5, 4.5), dpi=120)
+        fig, ax = plt.subplots(figsize=(9, 4.5), dpi=120)
         for k in multi:
             rs = [r for r in results if r["kind"] == k]
             y = [r[metric] for r in rs]
@@ -540,7 +540,7 @@ def _plots(results: list[dict], plot_dir: Path) -> None:
         ax.set_ylim(0, 1.02)
         ax.set_ylabel(ylabel)
         ax.set_xlabel("Severity level")
-        ax.legend(fontsize=8, ncol=2, loc="best")
+        ax.legend(fontsize=8, loc="center left", bbox_to_anchor=(1.01, 0.5))
         ax.grid(alpha=0.3)
         fig.tight_layout()
         fig.savefig(plot_dir / fname)

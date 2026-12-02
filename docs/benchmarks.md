@@ -116,3 +116,130 @@ pockets and a rough outline without being wrong.
 **Limits:** one reviewer, one dataset, n = 60 (30 per group), labels judged on downscaled panels,
 no inter-rater agreement, and the flagged group is the top of a score ranking (it does not estimate
 precision over all 640 findings).
+
+## Controlled perturbation benchmark
+
+How well does seglint rank masks that were damaged on purpose, with a known kind and severity?
+This is a measurement only: no check, threshold or existing test was changed because of it, and
+the perturbation parameters were committed (`8cb46fa`) before the first run.
+
+**Method** (`scripts/perturb_benchmark.py build | run | analyze`; data and raw outputs stay in the
+gitignored `bench_out/`):
+- 300 ISIC 2018 Task 1 samples, drawn with seed 1234 (4 of them were also in the blind test; that
+  is information only). Perturbation seed 5678, bootstrap seed 2468 (1000 resamples).
+- seglint commit `8cb46fa` (no uncommitted changes under `src/`), default configuration,
+  `--mask-suffix _segmentation --binary --workers 16`.
+- Baseline run: the 300 originals alone, all checks.
+- One run per (perturbation, level): the 300 originals plus their perturbed copies (images are hard
+  links of the same files). Leakage checks (L001-L004) are turned off in these runs: every perturbed
+  sample is a byte-identical image copy of an original, so they would fire on every pair, and they
+  do not look at the mask. All other checks run with default settings.
+- Perturbed masks that end up empty are "invalid" and left out of that row (count in the table).
+- Combined suspicion score = the maximum score over the sample's findings (0 if none).
+- Detection is measured against the *same original in the same run*, so both sit in the same
+  dataset context.
+  - Rule (i): some check gives a new finding or a higher severity than on the original.
+  - Rule (ii): the combined score is higher than the original's.
+  - "New WARNING+" is the stricter variant of rule (i): some check reaches WARNING or ERROR where the
+    original stayed below WARNING.
+- AUROC compares the 300 originals with the valid perturbed copies by combined score (ties count
+  half). Top-30 / Top-60 is the expected share of perturbed samples among the 30 / 60
+  highest-scored samples of that mixed run (ties split evenly).
+
+**Perturbations** (L = long side of the mask's bounding box; levels light / medium / heavy):
+
+| Kind | Light | Medium | Heavy | What it does |
+|---|---|---|---|---|
+| shift | 2% | 5% | 10% | translate by that fraction of L, random direction |
+| dilate | 2% | 5% | 10% | grow by that radius (Euclidean distance) |
+| erode | 2% | 5% | 10% | shrink by that radius |
+| simplify | 20 | 10 | 5 | outer contours reduced to about that many vertices (`cv2.approxPolyDP`) |
+| relocate | 25% | 50% | 100% | translate by that fraction of L, cropped at the image border |
+| holes | 3 | 10 | 30 | discs removed inside the mask, radius 1-2% of L |
+| specks | 3 | 10 | 30 | discs added outside the mask, radius 1-2% of L |
+| rough_boundary | 0.5% | 1% | 2% | each contour point jittered by up to that fraction of L, refilled |
+| wrong_mask | - | - | - | mask of another of the 300 samples, resized to this image |
+
+**Results:**
+
+| Perturbation | Level | Param | Valid | Rule (i) | Rule (ii) | New WARNING+ | AUROC [95% CI] | Top-30 | Top-60 | Check giving the top score when caught |
+|---|---|---|---|---|---|---|---|---|---|---|
+| shift | light | 0.02 | 300/300 | 6% | 9% | 1% | 0.51 [0.48, 0.54] | 50% | 51% | G004 25, G003 2, G002 1 |
+| shift | medium | 0.05 | 300/300 | 9% | 12% | 1% | 0.53 [0.49, 0.56] | 50% | 52% | G004 35, G002 1 |
+| shift | heavy | 0.1 | 300/300 | 13% | 18% | 2% | 0.55 [0.51, 0.58] | 50% | 53% | G004 50, G002 4 |
+| dilate | light | 0.02 | 300/300 | 11% | 16% | 0% | 0.49 [0.46, 0.53] | 17% | 33% | G004 45, G003 4 |
+| dilate | medium | 0.05 | 300/300 | 14% | 19% | 0% | 0.49 [0.45, 0.52] | 13% | 23% | G004 57, G003 1 |
+| dilate | heavy | 0.1 | 300/300 | 20% | 24% | 0% | 0.49 [0.46, 0.53] | 7% | 23% | G004 72 |
+| erode | light | 0.02 | 300/300 | 3% | 3% | 1% | 0.45 [0.42, 0.48] | 10% | 27% | G004 5, G002 4 |
+| erode | medium | 0.05 | 299/300 | 0% | 0% | 0% | 0.43 [0.40, 0.45] | 0% | 13% | G004 1 |
+| erode | heavy | 0.1 | 299/300 | 0% | 0% | 0% | 0.41 [0.39, 0.44] | 0% | 7% | G004 1 |
+| simplify | light | 20 | 300/300 | 1% | 5% | 0% | 0.43 [0.41, 0.46] | 0% | 18% | G004 13, G003 1 |
+| simplify | medium | 10 | 300/300 | 0% | 2% | 0% | 0.41 [0.39, 0.44] | 0% | 8% | G004 5 |
+| simplify | heavy | 5 | 300/300 | 0% | 1% | 0% | 0.39 [0.37, 0.42] | 0% | 5% | G004 2 |
+| relocate | light | 0.25 | 300/300 | 26% | 31% | 1% | 0.61 [0.58, 0.65] | 50% | 57% | G004 90, G003 2, G002 2 |
+| relocate | medium | 0.5 | 300/300 | 43% | 46% | 1% | 0.68 [0.64, 0.72] | 50% | 67% | G004 132, G003 4, G002 2 |
+| relocate | heavy | 1.0 | 272/300 | 64% | 69% | 2% | 0.78 [0.74, 0.82] | 63% | 67% | G004 171, G002 8, G003 8 |
+| holes | light | 3 | 300/300 | 89% | 92% | 73% | 0.95 [0.93, 0.97] | 90% | 95% | G003 276 |
+| holes | medium | 10 | 300/300 | 94% | 97% | 86% | 0.98 [0.97, 0.99] | 97% | 98% | G003 292 |
+| holes | heavy | 30 | 300/300 | 97% | 99% | 95% | 0.99 [0.98, 1.00] | 97% | 98% | G003 297 |
+| specks | light | 3 | 300/300 | 41% | 39% | 25% | 0.69 [0.66, 0.73] | 50% | 70% | G002 117 |
+| specks | medium | 10 | 300/300 | 91% | 89% | 84% | 0.94 [0.91, 0.96] | 97% | 98% | G002 137, G001 128, G004 1 |
+| specks | heavy | 30 | 300/300 | 99% | 99% | 99% | 1.00 [0.99, 1.00] | 99% | 99% | G001 205, G002 91 |
+| rough_boundary | light | 0.005 | 300/300 | 97% | 97% | 52% | 0.95 [0.93, 0.96] | 93% | 97% | G003 278, G002 13 |
+| rough_boundary | medium | 0.01 | 300/300 | 99% | 99% | 94% | 0.99 [0.98, 1.00] | 100% | 100% | G003 289, G002 8 |
+| rough_boundary | heavy | 0.02 | 300/300 | 100% | 100% | 100% | 1.00 [1.00, 1.00] | 100% | 100% | G003 299, G002 1 |
+| wrong_mask | - | - | 300/300 | 22% | 22% | 9% | 0.52 [0.49, 0.56] | 80% | 53% | G002 29, G004 20, G003 15, G005 1 |
+
+![Detection rate (rule ii) by perturbation and level](img/perturb_detection.png)
+
+![AUROC with 95% bootstrap intervals by perturbation and level](img/perturb_auroc.png)
+
+**Baseline (no perturbation).** On the 300 originals alone, 57 (19%) get at least one finding:
+G003 34, G004 31, G005 4. 10 (3%) get a WARNING or higher. These are flag rates on real ISIC masks,
+which have their own defects; they are not false-alarm rates.
+
+**Reading the numbers:**
+- **Caught well:**
+  - holes: rule (ii) 92-99%, AUROC 0.95-0.99, all by G003.
+  - specks from 10 per mask on: rule (ii) 89-99%, by G002 and G001. 3 specks are caught 39%.
+- **Rough boundary (artifact):** It also scores 97-100%, but **this is an artifact of the
+  perturbation, not a measurement of boundary roughness**. Refilling the jittered contour makes it
+  cross itself, which punches hundreds to thousands of small holes into the mask (mean holes on 20
+  checked samples: 1 → 491 light, → 2769 heavy). G003 catches those holes. G005, the roughness
+  check, flagged none of the 900 rough-boundary copies. This row should be read as "many small
+  holes", and the roughness question remains unanswered.
+- **Caught partly:** relocate reaches 31% / 46% / 69% (rule ii), almost entirely via G004 (the moved
+  mask touches the image border). It is caught for touching the border, not for missing the lesion.
+- **Barely or not caught:**
+  - shift: 9-18%, mostly G004.
+  - dilate: 16-24%, G004.
+  - wrong_mask: 22%. Its top-30 share is 80% while its AUROC is 0.52: a minority of wrong masks
+    score very high (top check G002 in 29 caught cases, G004 20, G003 15). Unverified guess: the
+    nearest-neighbour resize of a donor mask from another image size breaks thin parts into specks.
+  - erode: 0-3%.
+  - simplify: 1-5%.
+- **AUROC below 0.5:** erode, simplify and dilate have AUROC below 0.5, so the perturbed copies score
+  *lower* than the originals. Two measured reasons:
+  - These operations remove the small holes and ragged edges that G003/G005 report on the
+    originals; erode and simplify leave 0 holes on the 20 checked samples, against 1 on average
+    before.
+  - G005 is relative to the dataset median. With 300 smoothed copies in the run, the median
+    roughness drops and up to 54 of the 300 originals get a different G005 score than in the
+    baseline run (dilate heavy 54, simplify heavy 43, erode heavy 22). No other check changed the
+    originals' scores between runs.
+
+**Consistency with the blind test.** The blind test's missed masks were coarse polygons covering
+far more than the lesion and a mask on the wrong area. Here the matching perturbations (simplify,
+dilate, relocate without touching the border, wrong_mask) are the ones seglint barely detects. The
+two results agree: the checks see local mask defects (holes, specks, fragments, border contact) and
+do not see whether the mask covers the right part of the image.
+
+**Limits:**
+- Synthetic perturbations are not human annotation errors.
+- ISIC's own defects shape the baseline: some originals already score high, which caps what a
+  perturbation can add.
+- 50% of each mixed run is perturbed, far more than in a real dataset. This shifts
+  dataset-relative checks (G005).
+- One dataset (ISIC 2018 Task 1).
+- The rough_boundary perturbation is confounded by the holes it creates.
+- Thresholds were not tuned with this test.
