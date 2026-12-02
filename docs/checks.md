@@ -800,6 +800,15 @@ benchmark sets), used only to sanity-check these checks; the defaults below were
 not false-alarm rates. "Synthetic" = `tests/fixtures/make_relative.py` (140 clean ellipse masks at
 two resolutions + 34 injected ones, 2 seeds), asserted in `tests/test_relative.py`.
 
+### M001 - image-mask alignment: OUT OF SCOPE (v0.1)
+
+M001 was the planned (experimental) check that compares a mask with the edges and colours of its
+image to find a shifted, dilated, coarsely drawn or wrong mask. It is **not implemented and not
+part of v0.1**: seglint is an image-independent mask health check, by design. Those errors are
+geometrically clean masks, so no mask-only check can see them; the measurements are in
+`docs/benchmarks.md` (blind test, controlled perturbation benchmark). This entry stays so the
+decision is visible; it is not a roadmap promise.
+
 ## Mask-only features (`SampleRecord.class_features`, pass 1)
 
 Per foreground class (background and `ignore_index` excluded) a `ClassFeatures` record:

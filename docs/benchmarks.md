@@ -65,6 +65,8 @@ Results are in `docs/checks.md` (aggregate counts only; no claims about specific
 
 ## Blind test (kör test) on ISIC 2018 Task 1
 
+> **Scope note.** Errors that are only visible by comparing the mask with its image (a shifted or dilated mask, a coarse polygon, a wrong mask; the planned check M001) are **out of scope for v0.1 by design**: seglint judges masks without the image. This section measures how it does on them anyway; the numbers below are unchanged and were taken with an earlier version.
+
 A single human reviewer labelled 60 masks without knowing which ones seglint had flagged.
 Nothing (checks, thresholds, tests) was changed before or after the labelling.
 
@@ -118,6 +120,8 @@ no inter-rater agreement, and the flagged group is the top of a score ranking (i
 precision over all 640 findings).
 
 ## Controlled perturbation benchmark
+
+> **Scope note.** Errors that are only visible by comparing the mask with its image (a shifted or dilated mask, a coarse polygon, a wrong mask; the planned check M001) are **out of scope for v0.1 by design**: seglint judges masks without the image. This section measures how it does on them anyway; the numbers below are unchanged and were taken with an earlier version.
 
 How well does seglint rank masks that were damaged on purpose, with a known kind and severity?
 This is a measurement only: no check, threshold or existing test was changed because of it, and

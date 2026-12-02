@@ -282,8 +282,13 @@ def check(
                palette, select, ignore, experimental, config_file, True, workers, background,
                analysis_max_side, coco_json, sensitivity)  # fmt: skip
     res = run.result
-    stats, skipped = stats_for(res, run.cfg) if (json_out or budget) else ({}, "")
+    need_stats = json_out is not None or report is not None or bool(budget)
+    stats, skipped = stats_for(res, run.cfg) if need_stats else ({}, "")
     rows = rank_samples(res, run.cfg, stats) if budget else []
+    normal = (
+        dataset_normal(res, run.cfg, stats, skipped, sensitivity, budget) if need_stats else None
+    )
+    budget_block = budget_summary(rows, budget, ignored_sensitivity) if budget else None
     if report is not None:
         try:
             info = write_report(
@@ -295,6 +300,9 @@ def check(
                 _split_ids(review_checks),
                 checks_run=run.check_ids,
                 review_limit=None if review_all else review_limit,
+                dataset_normal=normal,
+                budget=budget_block,
+                provenance=effective_values(run.cfg),
             )
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e
@@ -310,11 +318,9 @@ def check(
     if json_out is not None:
         try:
             data = build_report(res, run.cfg, str(path or images), run.layout, threshold)
-            data["dataset_normal"] = dataset_normal(
-                res, run.cfg, stats, skipped, sensitivity, budget
-            )
-            if budget:
-                data["budget"] = budget_summary(rows, budget, ignored_sensitivity)
+            data["dataset_normal"] = normal
+            if budget_block:
+                data["budget"] = budget_block
             write_json(data, json_out)
         except OSError as e:
             raise _fail(f"cannot write {json_out}: {e}") from e

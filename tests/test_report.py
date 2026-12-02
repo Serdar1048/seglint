@@ -343,3 +343,132 @@ def test_max_examples_applies_per_check_to_merged_pairs(tmp_path):
     assert info["pair_cards"] == 2
     _, groups = select_cards(res.issues, 1)
     assert [len(g.issues) for g in groups].count(2) == 1
+
+
+# --- image-independent scope: what is normal, why flagged, budget, provenance ---------------
+
+
+_ST = {"n": 120, "median": 0.12, "normal_range": [0.03, 0.38]}
+
+
+def _dn(frozen=False):
+    return {
+        "k": 3.5, "k_source": "default", "sensitivity": None, "budget": None,
+        "n_valid_samples": 120, "relative_skipped": None,
+        "reference": {"n_samples": 500} if frozen else None,
+        "measures": {
+            "area_frac": {
+                "label": "area fraction", "group": "area_frac",
+                "classes": {
+                    "all": {**_ST, "source": "global"},
+                    "1": {**_ST, "source": "class"},
+                },
+            },
+            "object_count": {
+                "label": "object count", "group": "object_count",
+                "classes": {
+                    "1": {"n": 120, "median": 1.0, "normal_range": [1.0, 2.0], "source": "class"}
+                },
+            },
+        },
+    }  # fmt: skip
+
+
+def _rel_issue(sid="a"):
+    d = {
+        "measure": "area_frac", "value": 0.91, "median": 0.12, "normal_range": [0.03, 0.38],
+        "k": 3.5, "z": 7.0, "stats_source": "class", "class": 1,
+    }  # fmt: skip
+    return Issue("R001", Severity.WARNING, sid, None, "extreme", 1.0, d)
+
+
+def test_why_sentences_from_data():
+    from seglint.report.html import finding_ratio, why_sentence
+
+    w = why_sentence(_rel_issue())
+    assert "area fraction 91.0%" in w and "dataset median 12.0%" in w
+    assert "normal range 3.0%–38.0%" in w and "extreme relative to this dataset" in w
+    assert finding_ratio(_rel_issue()) == pytest.approx(2.0)
+    t6 = Issue("T006", Severity.WARNING, "a", None, "m", 1.0,
+               {"foreground_frac": 0.994, "threshold": 0.95, "warn_threshold": 0.99})  # fmt: skip
+    assert why_sentence(t6) == "covers 99.4% of the image (threshold 95%, WARNING from 99%)"
+    d5 = {"foreground_frac": 0.0005, "threshold": 0.001, "warn_threshold": 0.0001}
+    t5 = Issue("T005", Severity.INFO, "a", None, "m", 1.0, d5)
+    assert why_sentence(t5) == "covers 0.05% of the image (threshold 0.1%, WARNING below 0.01%)"
+    assert finding_ratio(t6) is None
+    assert why_sentence(Issue("S001", Severity.ERROR, "a", None, "m")) is None
+
+
+def test_report_has_normal_panel_why_lines_slider_and_provenance(tmp_path):
+    res = _result(tmp_path)
+    res.issues = [_rel_issue(res.samples[0].id), res.issues[0]]
+    prov = [("thresholds.relative_k", 3.5, "default"), ("binary", True, "cli")]
+    html, _ = render_report(
+        res, Config(), "ds", dataset_normal=_dn(), provenance=prov, checks_run=["R001"]
+    )
+    assert 'id="normal"' in html and "What is normal in this dataset" in html
+    assert "Statistics computed from this dataset (120 usable samples)" in html
+    assert "k = 3.5" in html and "balanced sensitivity" in html
+    assert "<td>area fraction</td><td>1</td>" in html and "3.0%–38.0%" in html
+    assert "<td>object count</td>" in html and "<td>all</td>" not in html  # class rows win
+    assert "why flagged: class 1 area fraction 91.0%" in html
+    assert 'data-ratio="2.000"' in html  # relative card carries its ratio for the slider
+    assert html.count("data-ratio=") == 1  # the absolute-style G002 card has none
+    assert 'id="f-ratio"' in html and "parseFloat(el.dataset.ratio) >= tr" in html
+    assert (
+        '<details id="provenance">' in html and "<td>binary</td><td>True</td><td>cli</td>" in html
+    )
+    assert not re.search(r"https?://", html)
+    frozen, _ = render_report(res, Config(), "ds", dataset_normal=_dn(frozen=True))
+    assert "frozen calibration statistics (500 reference samples)" in frozen
+    none, _ = render_report(res, Config(), "ds")
+    assert 'id="normal"' not in none and 'id="provenance"' not in none and "f-ratio" in none
+
+
+def test_budget_section_marks_below_threshold_rows_and_override(tmp_path):
+    res = _result(tmp_path, n=3)
+    ids = [s.id for s in res.samples]
+    why = {"class": 1, "measure": "area_frac", "value": 0.2, "median": 0.12,
+           "normal_range": [0.03, 0.38], "k": 3.5, "stats_source": "class"}  # fmt: skip
+    rows = [
+        {"rank": 1, "sample_id": ids[0], "below_threshold": False, "max_severity": "WARNING",
+         "checks": ["G002"], "ratio": 1.4, "message": "m", "why": None},
+        {"rank": 2, "sample_id": ids[1], "below_threshold": True, "max_severity": None,
+         "checks": [], "ratio": 0.57, "message": None, "why": why},
+    ]  # fmt: skip
+    budget = {"budget": 2, "returned": 2, "n_below_threshold": 1,
+              "overrides_sensitivity": "strict", "rows": rows}  # fmt: skip
+    html, info = render_report(
+        res, Config(), "ds", budget=budget, dataset_normal={**_dn(), "budget": 2}
+    )
+    assert 'id="budget"' in html and "the 2 most suspicious samples (budget 2)" in html
+    assert "1 of 2 rows crossed a threshold" in html
+    assert html.count('<span class="tag">below threshold</span>') >= 2  # table row + card
+    assert '<tr class="below">' in html
+    assert "--sensitivity strict was ignored because --budget wins" in html
+    assert "why listed: class 1 area fraction 20.0%; dataset median 12.0%" in html
+    assert "0.57x the distance that counts as extreme" in html
+    assert "Budget: the 2 most suspicious samples" in html
+    # budget cards are not findings: they are never counted or filtered
+    assert 'class="card below"' in html and info["cards"] == len(res.issues)
+    assert len(re.findall(r"item finding", html)) == info["cards"]
+    plain, _ = render_report(res, Config(), "ds")
+    assert 'id="budget"' not in plain
+
+
+def test_cli_passes_normal_budget_and_provenance_to_the_report(synth, tmp_path):
+    rep = tmp_path / "b.html"
+    r = runner.invoke(
+        app,
+        ["check", str(synth), "--report", str(rep), "--budget", "5", "--sensitivity", "strict"],
+    )
+    assert r.exit_code in (0, 1), r.output
+    html = rep.read_text(encoding="utf-8")
+    assert 'id="normal"' in html and 'id="budget"' in html and 'id="provenance"' in html
+    assert "--sensitivity strict was ignored because --budget wins" in html
+    assert "<td>thresholds.relative_k</td>" in html
+    rep2 = tmp_path / "s.html"
+    r = runner.invoke(app, ["check", str(synth), "--report", str(rep2), "--sensitivity", "strict"])
+    assert r.exit_code in (0, 1), r.output
+    html2 = rep2.read_text(encoding="utf-8")
+    assert "strict sensitivity" in html2 and "k = 2.5" in html2 and 'id="budget"' not in html2

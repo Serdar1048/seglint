@@ -1,9 +1,85 @@
 # seglint
 
-Model-free linter for image segmentation datasets. It runs **before training** and flags
-*suspicious* samples (structural, statistical, geometric and leakage checks) with evidence.
+An **image-independent health check for segmentation masks**. It looks only at the masks (and
+their files), never at the pixels of the images, and tells you which samples are *suspicious*:
 
-> Status: pre-alpha, under active development. Nothing to use yet.
+- **Absolute checks** (fixed rules): missing or unreadable files, size mismatches, empty,
+  near-empty or full-image masks, fragmented masks, speckles, small holes, border contact.
+- **Relative checks** (judged against the rest of *this* dataset): a mask whose area fraction,
+  position, shape or object count is extreme relative to this dataset's own median and spread
+  (`R001`-`R004`, relative tiers of `G002`/`G003`, `G005`). A relative finding means "unusual for
+  this dataset", **not** "error": a rare but correct mask is exactly what it lists.
+- **Dataset hygiene** (secondary module): byte-identical and near-duplicate images, also across
+  splits, and duplicate pairs whose masks disagree (`L001`-`L004`).
+
+> Status: pre-alpha, not on PyPI yet. Install from source.
+
+## Quick start
+
+```bash
+pip install -e .[dev]                      # from a clone of this repository
+seglint calibrate data/ -o seglint.toml    # optional: write thresholds + frozen statistics
+seglint check data/ --report report.html   # one offline HTML file
+seglint check data/ --sensitivity strict   # strict (k=2.5) | balanced (k=3.5, default) | relaxed (k=5.0)
+seglint check data/ --budget 30            # the 30 most suspicious samples, whatever the thresholds
+seglint check data/ --explain-config       # every effective setting and where it comes from
+```
+
+Layouts and options: `--images DIR --masks DIR`, `--mask-suffix _segmentation`, `--binary`
+(0/255 masks), `--format coco --coco-json FILE`, `--workers N`, `--select/--ignore IDS`,
+`--fail-on error|warning|info` (exit code 1 when reached, 2 on usage errors). Config precedence:
+CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaults
+(see [docs/checks.md](docs/checks.md), "`seglint calibrate`, sensitivity, budget and config precedence").
+
+## Report
+
+`--report FILE` writes a single HTML file with inline CSS/JS (no network access needed):
+
+- a panel "What is normal in this dataset" (median and normal range per class and measure, the k or
+  budget used, and whether frozen calibration statistics were used instead of this dataset's);
+- one card per suspicious sample: image | mask | overlay, and a one-line "why flagged" sentence built
+  from the numbers (for example `area fraction 91.0%; dataset median 12.0%, normal range
+  3.0%-38.0%`);
+- near-duplicate pairs as one card per pair (image A | image B | mask A | mask B | mask difference);
+- filters by check, severity and split, text search, and a slider that hides relative findings
+  below a multiple of the threshold (it can only tighten: findings under the current threshold are
+  not in the file);
+- with `--budget N`, the list of N rows with below-threshold rows marked;
+- `--review-checks G002,G003,G005` adds a merged "samples to verify by hand" list (top 30 by
+  default, `--review-limit N` or `--review-all`); `--export-examples DIR` writes the same panels as
+  PNG; the config provenance (value and source) is in a collapsible section.
+
+The header shows only the dataset's folder name unless `--report-full-path` is given.
+
+## Known limits (by design)
+
+seglint never compares a mask with its image. Errors that make a mask wrong **only in relation to
+the image** are therefore out of scope for v0.1 (the experimental alignment check M001 is not
+part of this release):
+
+- a **shift** of an otherwise correct mask,
+- a **dilated** or **eroded** mask,
+- a **coarse polygon** that covers much more than the object,
+- a **wrong mask** (a mask belonging to another image).
+
+Measured evidence (older seglint versions, ISIC 2018 Task 1, one dataset; details and caveats in
+[docs/benchmarks.md](docs/benchmarks.md)):
+
+- Blind test (60 masks, one reviewer): 8 of 30 flagged and 6 of 30 unflagged masks were labelled
+  problematic (27% vs 20%, intervals overlap): no evidence that the flags separate them.
+  Several unflagged problematic masks were coarse polygons or masks over the wrong area.
+  See [Blind test](docs/benchmarks.md#blind-test-kör-test-on-isic-2018-task-1).
+- Controlled perturbation (300 masks, damaged on purpose): at the heaviest level shift is
+  detected in 18%, dilate in 24%, wrong mask in 22% of the cases (AUROC 0.55, 0.49, 0.52, i.e.
+  about chance), whereas holes (99%, AUROC 0.99) and specks (99%, AUROC 1.00) are found.
+  Smooth boundary roughness was not detected by `G005` at any level (AUROC 0.49-0.53). See
+  [Controlled perturbation benchmark](docs/benchmarks.md#controlled-perturbation-benchmark).
+
+Other limits: relative checks need enough samples (50 in total, 30 per class; otherwise they are
+skipped with a notice, or use calibrated reference statistics); a dataset made of many different
+kinds of objects makes "normal" wide and the relative checks quiet; absolute thresholds are fixed
+and provisional. Every number in this repository is a flag rate on the stated data, not proof of
+an error. Full catalog with per-check measurements: [docs/checks.md](docs/checks.md).
 
 ## Development
 
@@ -13,21 +89,6 @@ seglint version
 ruff check . && ruff format --check .
 pytest --cov
 ```
-
-## Report options
-
-```bash
-# self-contained HTML report (opens offline) + PNG triptychs of the suspicious examples
-seglint check data/ --report report.html --export-examples examples/ --max-examples 50
-# put a merged "samples to verify by hand" list at the top of the report
-seglint check data/ --report report.html --review-checks G002,G003,G005
-# the list shows the top 30 rows (severity, then score); --review-limit N changes it, --review-all shows all
-seglint check data/ --report report.html --review-checks G002,G003,G005 --review-all
-# the report header shows only the dataset's folder name; --report-full-path adds the full path
-```
-
-Near-duplicate findings (L002-L004) are shown as pair cards: image A | image B | mask A | mask B |
-mask difference, with B aligned to A by the matched flip/rotation.
 
 ## Related work
 

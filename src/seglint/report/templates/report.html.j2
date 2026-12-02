@@ -29,6 +29,12 @@ h2{margin:22px 0 4px;font-size:17px}
 .missing{width:256px;height:128px;background:#d5d8dc;display:flex;align-items:center;justify-content:center;color:#566573}
 .msg{color:#34495e}
 .pairinfo{margin:2px 0 6px}
+.why{font-size:13px;color:#1b4f72;margin:2px 0 6px}
+.below{color:#7b7d7d;background:#f2f3f4}
+.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:12px;background:#aab7b8;color:#fff}
+details{margin:10px 0}
+summary{cursor:pointer;font-weight:600}
+.normal td.num{text-align:right}
 .hidden{display:none !important}
 .note{font-size:12px;color:#566573}
 a{color:#1a5276}
@@ -46,7 +52,59 @@ a{color:#1a5276}
 <span class="{{ name }}">{{ name }} {{ n }}</span>
 {% endfor %}
 </p>
-<p class="note">Findings are suspicious samples to look at, not confirmed errors.</p>
+<p class="note">Findings are suspicious samples to look at, not confirmed errors. Relative findings mean "extreme relative to this dataset", not "error".</p>
+
+{% if normal %}
+<section id="normal">
+<h2>What is normal in this dataset</h2>
+<p class="note">
+{% if normal.frozen %}Judged against frozen calibration statistics ({{ normal.frozen }} reference samples), not against this dataset.
+{% else %}Statistics computed from this dataset ({{ normal.n_valid }} usable samples).
+{% endif %}
+Relative checks flag a mask that is further than k = {{ normal.k }} robust deviations from the median
+({% if normal.preset %}{{ normal.preset }} sensitivity, {% endif %}k set by: {{ normal.k_source }}).
+{% if normal.budget %}Budget: the {{ normal.budget }} most suspicious samples are listed below; thresholds stay as configured.{% endif %}
+</p>
+{% if normal.skipped %}
+<p class="note"><strong>Relative checks were skipped:</strong> {{ normal.skipped }}</p>
+{% elif normal.rows %}
+<table class="normal">
+<tr><th>measure</th><th>class</th><th>samples</th><th>median</th><th>normal range</th><th>stats of</th></tr>
+{% for r in normal.rows %}
+<tr><td>{{ r.label }}</td><td>{{ r.class }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.median }}</td><td class="num">{{ r.range }}</td><td>{{ r.source }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+</section>
+{% endif %}
+
+{% if budget_view %}
+<section id="budget">
+<h2>Review list: the {{ budget_view.returned }} most suspicious samples (budget {{ budget_view.budget }})</h2>
+<p class="note">
+{{ budget_view.returned - budget_view.n_below }} of {{ budget_view.returned }} rows crossed a threshold;
+{% if budget_view.n_below %}<span class="tag">below threshold</span> marks the {{ budget_view.n_below }} rows filled in by suspicion score without a finding.{% else %}none is below threshold.{% endif %}
+{% if budget_view.overrides %}<br>--sensitivity {{ budget_view.overrides }} was ignored because --budget wins (the list has a fixed size).{% endif %}
+</p>
+<table>
+<tr><th>#</th><th>sample</th><th>status</th><th>z/k</th><th>why</th><th>panels</th></tr>
+{% for b in budget_view.rows %}
+<tr class="{% if b.row.below_threshold %}below{% endif %}"><td>{{ b.row.rank }}</td><td>{{ b.row.sample_id }}</td>
+<td>{% if b.row.below_threshold %}<span class="tag">below threshold</span>{% else %}{{ b.row.checks|join(", ") }} ({{ b.row.max_severity }}){% endif %}</td>
+<td>{{ '%.2f'|format(b.row.ratio) }}</td><td>{{ b.why or b.row.message or '' }}</td>
+<td>{% if b.panels %}<a href="#{{ b.anchor }}">view</a>{% else %}omitted (size budget){% endif %}</td></tr>
+{% endfor %}
+</table>
+{% for b in budget_view.rows if b.panels %}
+<div class="card{% if b.row.below_threshold %} below{% endif %}" id="{{ b.anchor }}">
+<div class="head"><strong>#{{ b.row.rank }} {{ b.row.sample_id }}</strong>{% if b.row.below_threshold %}<span class="tag">below threshold</span>{% endif %}<span>z/k {{ '%.2f'|format(b.row.ratio) }}</span></div>
+{% if b.why %}<div class="why">why listed: {{ b.why }}</div>{% endif %}
+{% set r = b %}
+{% include "panels.j2" %}
+</div>
+{% endfor %}
+</section>
+{% endif %}
 
 <h2>Summary</h2>
 <table id="summary">
@@ -68,6 +126,9 @@ a{color:#1a5276}
 <label>split <select id="f-split"><option value="">all</option>
 {% for sp in splits %}<option>{{ sp }}</option>{% endfor %}</select></label>
 <label>search <input type="search" id="f-text" placeholder="sample id or message"></label>
+{% if slider_max %}
+<label title="Hides relative findings whose distance from the normal is below t times the threshold; it can only tighten, because findings under the current threshold are not in this page.">stricter than t&times; threshold <input type="range" id="f-ratio" min="1" max="{{ slider_max }}" step="0.1" value="1"> <span id="f-ratio-v">1.0</span></label>
+{% endif %}
 <span class="note" id="f-count"></span>
 </div>
 
@@ -100,11 +161,12 @@ a{color:#1a5276}
 <section id="check-{{ s.id }}">
 <h2>{{ s.id }} &mdash; {{ s.total }} suspicious findings{% if s.shown < s.total %}, showing the {{ s.shown }} highest-scoring{% endif %}</h2>
 {% for c in s.cards %}
-<div class="card item finding" id="{{ c.anchor }}" data-badges="{{ c.issue.check_id }}:{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}" data-text="{{ (c.issue.sample_id ~ ' ' ~ c.issue.message)|lower }}">
+<div class="card item finding" id="{{ c.anchor }}" data-badges="{{ c.issue.check_id }}:{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}"{% if c.ratio is not none %} data-ratio="{{ '%.3f'|format(c.ratio) }}"{% endif %} data-text="{{ (c.issue.sample_id ~ ' ' ~ c.issue.message)|lower }}">
 <div class="head"><span class="badge {{ c.issue.severity.name }}">{{ c.issue.severity.name }}</span>
 <strong>{{ c.issue.check_id }}</strong><strong>{{ c.issue.sample_id }}</strong>
 <span>split {{ c.issue.split or '-' }}</span><span>score {{ '%.2f'|format(c.issue.score) }}</span></div>
 <div class="msg">{{ c.issue.message }}</div>
+{% if c.why %}<div class="why">why flagged: {{ c.why }}</div>{% endif %}
 {% set r = c %}
 {% include "panels.j2" %}
 </div>
@@ -131,6 +193,16 @@ a{color:#1a5276}
 {% endfor %}
 </section>
 {% endif %}
+{% if provenance %}
+<details id="provenance"><summary>Config provenance ({{ provenance|length }} values: value &rarr; source)</summary>
+<table>
+<tr><th>key</th><th>value</th><th>source</th></tr>
+{% for k, v, src in provenance %}
+<tr><td>{{ k }}</td><td>{{ v }}</td><td>{{ src }}</td></tr>
+{% endfor %}
+</table>
+</details>
+{% endif %}
 {% if clean_checks %}
 <p class="note" id="clean-checks">Checks that ran with 0 findings: {% for c in clean_checks %}{{ c }}: 0 findings{% if not loop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
@@ -144,16 +216,18 @@ a{color:#1a5276}
   var findings = items.filter(function (el) { return el.classList.contains("finding"); });
   var fc = document.getElementById("f-check"), fs = document.getElementById("f-sev"),
       fp = document.getElementById("f-split"), ft = document.getElementById("f-text"),
-      cnt = document.getElementById("f-count");
+      cnt = document.getElementById("f-count"), fr = document.getElementById("f-ratio");
   function apply() {
-    var c = fc.value, s = fs.value, p = fp.value, t = ft.value.trim().toLowerCase(), shown = 0;
+    var c = fc.value, s = fs.value, p = fp.value, t = ft.value.trim().toLowerCase(), shown = 0,
+        tr = fr ? parseFloat(fr.value) : 1;
+    if (fr) document.getElementById("f-ratio-v").textContent = tr.toFixed(1);
     items.forEach(function (el) {
-      var badges = el.dataset.badges.split(" "), hit = false;
+      var badges = (el.dataset.badges || "").split(" "), hit = false;
       for (var k = 0; k < badges.length; k++) {
         var parts = badges[k].split(":");
         if ((!c || parts[0] === c) && (!s || parts[1] === s)) { hit = true; break; }
       }
-      var ok = hit &&
+      var ok = hit && (!el.dataset.ratio || parseFloat(el.dataset.ratio) >= tr) &&
                (!p || (" " + el.dataset.split + " ").indexOf(" " + p + " ") >= 0) &&
                (!t || el.dataset.text.indexOf(t) >= 0);
       el.classList.toggle("hidden", !ok);
@@ -163,6 +237,7 @@ a{color:#1a5276}
   }
   [fc, fs, fp].forEach(function (e) { e.addEventListener("change", apply); });
   ft.addEventListener("input", apply);
+  if (fr) fr.addEventListener("input", apply);
   apply();
 })();
 </script>

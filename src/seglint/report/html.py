@@ -10,6 +10,7 @@ import base64
 import datetime as _dt
 import hashlib
 import io
+import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
@@ -22,12 +23,14 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image
 
 from seglint import __version__
+from seglint.checks.relative import _fmt as fmt_measure
 from seglint.config import Config
 from seglint.hashing import apply_dihedral
 from seglint.loaders.coco import rasterize
 from seglint.loaders.png_masks import load_mask
 from seglint.models import Issue, Sample, Severity
 from seglint.pipeline import PipelineResult
+from seglint.relative import MEASURES
 
 THUMB = 256  # long side, pixels
 JPEG_QUALITY = 80
@@ -373,6 +376,126 @@ def build_review_list(issues: Sequence[Issue], review_checks: Collection[str]) -
     return out
 
 
+def _pct(x: float) -> str:
+    """Share as a percentage with 3 significant digits (0.0001 -> 0.01%, 0.994 -> 99.4%)."""
+    return f"{x * 100:.3g}%"
+
+
+def _label(measure: str) -> str:
+    return (
+        MEASURES[measure].label
+        if measure in MEASURES
+        else ("boundary roughness" if measure == "roughness" else measure)
+    )
+
+
+def _range_text(measure: str, lo: float, hi: float) -> str:
+    return f"{fmt_measure(measure, lo)}\u2013{fmt_measure(measure, hi)}"
+
+
+def why_from_entry(e: dict, ratio: float | None = None) -> str:
+    """One sentence for a relative measure entry (value, median, normal_range, k, class)."""
+    m = e["measure"]
+    head = f"class {e['class']} " if e.get("class") is not None else ""
+    where = {"class": "this class", "global": "all classes", "global_fallback": "all classes"}.get(
+        e.get("stats_source", ""), ""
+    )
+    txt = (
+        f"{head}{_label(m)} {fmt_measure(m, e['value'])}; "
+        f"dataset median {fmt_measure(m, e['median'])}"
+    )
+    if "normal_range" in e:
+        lo, hi = e["normal_range"]
+        txt += f", normal range {_range_text(m, lo, hi)}"
+    if where:
+        txt += f" (of {where})"
+    if ratio is not None:
+        txt += f"; {ratio:.2f}x the distance that counts as extreme (k = {e['k']:g})"
+    return txt
+
+
+def finding_ratio(i: Issue) -> float | None:
+    """|z| / k of a relative finding (1.0 = exactly at the threshold), None for absolute ones."""
+    d = i.data
+    k = d.get("k")
+    if not k:
+        return None
+    if "z" in d and "normal_range" in d:
+        return abs(float(d["z"])) / float(k)
+    if "robust_z" in d:
+        return abs(float(d["robust_z"])) / float(k)
+    return None
+
+
+def why_sentence(i: Issue) -> str | None:
+    """Why a finding was raised, built from its data (None when there is nothing to add)."""
+    d, cid = i.data, i.check_id
+    if "median" in d and "value" in d and "measure" in d and "k" in d:
+        entry = {**d, "class": d.get("class", d.get("cls"))}
+        return why_from_entry(entry) + " \u2013 extreme relative to this dataset"
+    if cid == "T006" and "foreground_frac" in d:
+        return (
+            f"covers {_pct(d['foreground_frac'])} of the image (threshold {_pct(d['threshold'])}, "
+            f"WARNING from {_pct(d['warn_threshold'])})"
+        )
+    if cid == "T005" and "foreground_frac" in d:
+        return (
+            f"covers {_pct(d['foreground_frac'])} of the image (threshold {_pct(d['threshold'])}, "
+            f"WARNING below {_pct(d['warn_threshold'])})"
+        )
+    if cid == "G003" and "hole_area_frac" in d:
+        return (
+            f"small holes cover {_pct(d['hole_area_frac'])} of class {d.get('cls')} "
+            f"({d.get('n_holes')} holes; WARNING from {_pct(d['warn_threshold'])})"
+        )
+    if cid == "G002" and "n_specks" in d:
+        return (
+            f"{d['n_specks']} tiny components in class {d.get('cls')} "
+            f"(WARNING from {d['warn_threshold']:g}, size limit {d['limit']:.0f} px)"
+        )
+    if cid == "G001" and "n_components" in d:
+        return f"{d['n_components']} components in class {d.get('cls')} (limit {d['limit']})"
+    return None
+
+
+def normal_view(dn: dict | None) -> dict | None:
+    """Rows for the "What is normal in this dataset" panel."""
+    if not dn:
+        return None
+    rows = []
+    for name, m in dn.get("measures", {}).items():
+        classes = m["classes"]
+        keys = [c for c in classes if c != "all"] or list(classes)
+        for c in keys:
+            st = classes[c]
+            lo, hi = st["normal_range"]
+            rows.append(
+                {
+                    "label": m["label"],
+                    "class": c,
+                    "n": st["n"],
+                    "median": fmt_measure(name, st["median"]),
+                    "range": _range_text(name, lo, hi),
+                    "source": {"class": "class", "global": "all classes"}.get(
+                        st["source"], "all classes"
+                    ),
+                }
+            )
+    k = dn.get("k")
+    preset = {2.5: "strict", 3.5: "balanced", 5.0: "relaxed"}.get(k)
+    ref = dn.get("reference")
+    return {
+        "k": k,
+        "k_source": dn.get("k_source", "default"),
+        "preset": dn.get("sensitivity") or preset,
+        "budget": dn.get("budget"),
+        "n_valid": dn.get("n_valid_samples"),
+        "frozen": ref["n_samples"] if ref else None,
+        "skipped": dn.get("relative_skipped"),
+        "rows": rows,
+    }
+
+
 def safe_name(text: str, limit: int = 80) -> str:
     """File-name-safe version of a sample id (path separators and reserved characters removed)."""
     s = re.sub(r"[^A-Za-z0-9._-]+", "_", text).strip("._") or "sample"
@@ -452,11 +575,16 @@ def render_report(
     max_bytes: int = DEFAULT_MAX_BYTES,
     checks_run: Collection[str] = (),
     review_limit: int | None = DEFAULT_REVIEW_LIMIT,
+    dataset_normal: dict | None = None,
+    budget: dict | None = None,
+    provenance: Sequence[tuple[str, object, str]] | None = None,
 ) -> tuple[str, dict[str, int]]:
     """Return (html, info).
 
     review_limit: rows of the reviewer list that are shown (None or 0: all of them).
     checks_run: ids of the checks that ran; those without findings are listed at the bottom.
+    dataset_normal / budget / provenance: the JSON blocks of the same names (see review.py and
+    config.effective_values); each adds a section to the report when given.
     """
     samples = {s.id: s for s in result.samples}
     lut = _lut(cfg)
@@ -521,7 +649,15 @@ def render_report(
                 continue
             uris, cost = panels_for(i.sample_id)
             spent += cost
-            cards.append({"issue": i, "anchor": f"c{n_cards}", "panels": uris})
+            cards.append(
+                {
+                    "issue": i,
+                    "anchor": f"c{n_cards}",
+                    "panels": uris,
+                    "why": why_sentence(i),
+                    "ratio": finding_ratio(i),
+                }
+            )
             n_cards += 1
         shown_by_check[cid] = len(cards)
         sections.append(
@@ -558,6 +694,35 @@ def render_report(
         for cid in sorted(counts)
     ]
 
+    budget_view = None
+    if budget:
+        brows = []
+        for r in budget.get("rows", []):
+            uris = None
+            if spent < max_bytes:
+                uris, cost = panels_for(r["sample_id"]) or (None, 0)
+                spent += cost
+            else:
+                omitted += 1
+            why = r.get("why")
+            brows.append(
+                {
+                    "row": r,
+                    "panels": uris,
+                    "anchor": f"bg{r['rank']}",
+                    "why": why_from_entry(why, r["ratio"]) if why else None,
+                }
+            )
+        budget_view = {
+            "budget": budget.get("budget"),
+            "returned": budget.get("returned"),
+            "n_below": budget.get("n_below_threshold", 0),
+            "overrides": budget.get("overrides_sensitivity"),
+            "rows": brows,
+        }
+    ratios = [c["ratio"] for sec in sections for c in sec["cards"] if c["ratio"] is not None]
+    slider_max = max(1.5, math.ceil(max(ratios) * 10) / 10) if ratios else None
+
     sev_counts = Counter(i.severity.name for i in result.issues)
     splits = sorted(
         {s.split for s in result.samples if s.split}
@@ -590,6 +755,10 @@ def render_report(
         max_examples=max_examples,
         omitted=omitted,
         clean_checks=clean,
+        normal=normal_view(dataset_normal),
+        budget_view=budget_view,
+        provenance=[(k, str(v), src) for k, v, src in (provenance or [])],
+        slider_max=slider_max,
     )
     info = {
         "embedded_bytes": sum(n for _, n in cache.values()),
@@ -613,6 +782,9 @@ def write_report(
     max_bytes: int = DEFAULT_MAX_BYTES,
     checks_run: Collection[str] = (),
     review_limit: int | None = DEFAULT_REVIEW_LIMIT,
+    dataset_normal: dict | None = None,
+    budget: dict | None = None,
+    provenance: Sequence[tuple[str, object, str]] | None = None,
 ) -> dict[str, int]:
     html, info = render_report(
         result,
@@ -623,6 +795,9 @@ def write_report(
         max_bytes,
         checks_run,
         review_limit,
+        dataset_normal,
+        budget,
+        provenance,
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
