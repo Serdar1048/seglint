@@ -6,9 +6,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-import tomllib
 from typer.testing import CliRunner
 
+from seglint._toml import tomllib
 from seglint.calibrate import MARKER, split_head
 from seglint.checks.base import get_checks
 from seglint.cli import app

@@ -28,7 +28,7 @@ dependencies = [
     "typer",
     "rich",
     "jinja2",
-    "tomli; python_version < '3.11'",
+    "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
