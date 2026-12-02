@@ -578,6 +578,7 @@ def render_report(
     dataset_normal: dict | None = None,
     budget: dict | None = None,
     provenance: Sequence[tuple[str, object, str]] | None = None,
+    skipped_junk: int = 0,
 ) -> tuple[str, dict[str, int]]:
     """Return (html, info).
 
@@ -740,6 +741,7 @@ def render_report(
         dataset=dataset_label_text,
         date=_dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         n_samples=len(result.samples),
+        skipped_junk=skipped_junk,
         n_issues=len(result.issues),
         sev={s.name: sev_counts.get(s.name, 0) for s in reversed(list(Severity))},
         sections=sections,
@@ -785,6 +787,7 @@ def write_report(
     dataset_normal: dict | None = None,
     budget: dict | None = None,
     provenance: Sequence[tuple[str, object, str]] | None = None,
+    skipped_junk: int = 0,
 ) -> dict[str, int]:
     html, info = render_report(
         result,
@@ -798,6 +801,7 @@ def write_report(
         dataset_normal,
         budget,
         provenance,
+        skipped_junk,
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

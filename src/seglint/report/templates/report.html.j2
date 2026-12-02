@@ -52,6 +52,7 @@ a{color:#1a5276}
 <span class="{{ name }}">{{ name }} {{ n }}</span>
 {% endfor %}
 </p>
+{% if skipped_junk %}<p class="note" id="skipped-junk">{{ skipped_junk }} hidden/junk file(s) skipped (._*, .DS_Store, __MACOSX/, Thumbs.db, desktop.ini).</p>{% endif %}
 <p class="note">Findings are suspicious samples to look at, not confirmed errors. Relative findings mean "extreme relative to this dataset", not "error".</p>
 
 {% if normal %}

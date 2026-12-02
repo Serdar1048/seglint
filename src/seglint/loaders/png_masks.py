@@ -16,12 +16,46 @@ COMMON_MASK_SUFFIXES = ("_mask", "_segmentation", "_gt")
 LOSSY_FORMATS = {"JPEG", "MPO"}
 
 
+JUNK_FILE_NAMES = {"thumbs.db", "desktop.ini"}
+JUNK_DIR_NAMES = {"__macosx"}
+
+
+def is_junk_name(name: str, is_dir: bool = False) -> bool:
+    """Hidden or OS-generated entries that are never dataset files.
+
+    Covers macOS AppleDouble files (``._x.png``), ``.DS_Store``, ``__MACOSX`` folders, and the
+    Windows ``Thumbs.db`` / ``desktop.ini``.
+    """
+    low = name.lower()
+    if name.startswith("."):
+        return True
+    return low in JUNK_DIR_NAMES if is_dir else low in JUNK_FILE_NAMES
+
+
+def _is_junk_path(p: Path, root: Path) -> bool:
+    parts = p.relative_to(root).parts
+    return any(is_junk_name(d, is_dir=True) for d in parts[:-1]) or is_junk_name(parts[-1])
+
+
+def _scan(directory: Path) -> tuple[list[Path], int]:
+    """(image-like files under directory, number of hidden/junk files skipped)."""
+    keep, junk = [], 0
+    for p in directory.rglob("*"):
+        if not p.is_file():
+            continue
+        if _is_junk_path(p, directory):
+            junk += 1
+        elif p.suffix.lower() in IMAGE_EXTS:
+            keep.append(p)
+    return sorted(keep), junk
+
+
 def _files(directory: Path) -> list[Path]:
-    return sorted(p for p in directory.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS)
+    return _scan(directory)[0]
 
 
 def _subdirs(directory: Path) -> list[Path]:
-    return sorted(p for p in directory.iterdir() if p.is_dir())
+    return sorted(p for p in directory.iterdir() if p.is_dir() and not is_junk_name(p.name, True))
 
 
 def detect_layout(root: Path) -> str:
@@ -31,7 +65,10 @@ def detect_layout(root: Path) -> str:
             return "A"
     if (root / "images").is_dir() and (root / "masks").is_dir():
         imgs = root / "images"
-        has_direct = any(p.is_file() and p.suffix.lower() in IMAGE_EXTS for p in imgs.iterdir())
+        has_direct = any(
+            p.is_file() and p.suffix.lower() in IMAGE_EXTS and not is_junk_name(p.name)
+            for p in imgs.iterdir()
+        )
         if not has_direct and _subdirs(imgs) and _subdirs(root / "masks"):
             return "B"
         return "C"
@@ -93,7 +130,19 @@ def discover(
     masks: Path | None = None,
     mask_suffix: str = "",
 ) -> LoadResult:
-    """Find image/mask pairs. Orphans appear as samples with one path set to None."""
+    """Find image/mask pairs. Orphans appear as samples with one path set to None.
+
+    Hidden/OS junk files (._*, .DS_Store, __MACOSX/, Thumbs.db, desktop.ini) are skipped and
+    counted in ``LoadResult.skipped_junk``.
+    """
+    junk = 0
+
+    def files(d: Path) -> list[Path]:
+        nonlocal junk
+        found, n = _scan(d)
+        junk += n
+        return found
+
     layout = layout.upper() if layout else None
     if layout not in (None, "A", "B", "C"):
         raise DatasetNotFoundError(f"unknown layout {layout!r} (expected A, B or C)")
@@ -103,8 +152,8 @@ def discover(
         for d in (images, masks):
             if not d.is_dir():
                 raise DatasetNotFoundError(f"directory not found: {d}")
-        s = _pairs(_files(images), _files(masks), images, masks, None, mask_suffix)
-        return LoadResult(s, "C")
+        s = _pairs(files(images), files(masks), images, masks, None, mask_suffix)
+        return LoadResult(s, "C", skipped_junk=junk)
     if path is None or not path.is_dir():
         raise DatasetNotFoundError(f"dataset path not found: {path}")
     layout = layout or detect_layout(path)
@@ -115,8 +164,8 @@ def discover(
             if (d / "images").is_dir() and (d / "masks").is_dir():
                 splits.append(d.name)
                 samples += _pairs(
-                    _files(d / "images"),
-                    _files(d / "masks"),
+                    files(d / "images"),
+                    files(d / "masks"),
                     d / "images",
                     d / "masks",
                     d.name,
@@ -131,8 +180,8 @@ def discover(
             di, dm = ir / name, mr / name
             splits.append(name)
             samples += _pairs(
-                _files(di) if di.is_dir() else [],
-                _files(dm) if dm.is_dir() else [],
+                files(di) if di.is_dir() else [],
+                files(dm) if dm.is_dir() else [],
                 di,
                 dm,
                 name,
@@ -142,8 +191,8 @@ def discover(
         ir, mr = path / "images", path / "masks"
         if not (ir.is_dir() and mr.is_dir()):
             raise DatasetNotFoundError(f"layout C needs {ir} and {mr} (or --images/--masks)")
-        samples = _pairs(_files(ir), _files(mr), ir, mr, None, mask_suffix)
-    return LoadResult(samples, layout, splits)
+        samples = _pairs(files(ir), files(mr), ir, mr, None, mask_suffix)
+    return LoadResult(samples, layout, splits, skipped_junk=junk)
 
 
 # --- pixel loading -------------------------------------------------------------------------

@@ -18,6 +18,7 @@ class LoadResult:
     layout: str  # "A" | "B" | "C"
     splits: list[str] = field(default_factory=list)
     classes: dict[int, str] = field(default_factory=dict)  # index -> name (COCO categories)
+    skipped_junk: int = 0  # hidden/OS junk files that were ignored (._*, .DS_Store, ...)
 
 
 class Loader(Protocol):

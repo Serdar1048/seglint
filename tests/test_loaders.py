@@ -135,3 +135,47 @@ def test_load_image_exif_and_format(tmp_path):
     assert inspect_mask(tmp_path / "e.jpg").format == "JPEG"
     im.save(tmp_path / "n.png")
     assert read_exif_orientation(tmp_path / "n.png") == 1
+
+
+def _junk_dataset(tmp_path):
+    """Layout A with one real pair per split plus macOS/Windows junk in every folder."""
+    for split in ("train", "val"):
+        img, msk = tmp_path / split / "images", tmp_path / split / "masks"
+        write_pair(img, msk, "a")
+        (msk / "._a.png").write_bytes(b"\x00\x05\x16\x07 AppleDouble")  # not an image
+        (img / ".DS_Store").write_bytes(b"junk")
+        (img / "Thumbs.db").write_bytes(b"junk")
+        (msk / "desktop.ini").write_text("[.ShellClassInfo]")
+        mac = msk / "__MACOSX"
+        mac.mkdir()
+        (mac / "b.png").write_bytes(b"junk")
+    (tmp_path / "__MACOSX" / "images").mkdir(parents=True)  # junk split dir: not a split
+    (tmp_path / "__MACOSX" / "masks").mkdir()
+    return tmp_path
+
+
+def test_hidden_and_os_junk_files_are_skipped_and_counted(tmp_path):
+    from seglint.loaders.png_masks import discover
+
+    res = discover(_junk_dataset(tmp_path))
+    assert res.splits == ["train", "val"]
+    assert sorted(s.id for s in res.samples) == ["train/a", "val/a"]
+    assert all(s.image_path and s.mask_path for s in res.samples)
+    assert res.skipped_junk == 2 * 5
+
+
+def test_junk_files_produce_no_findings_in_check(tmp_path):
+    import json
+
+    from typer.testing import CliRunner
+
+    from seglint.cli import app
+
+    root = _junk_dataset(tmp_path / "ds")
+    out = tmp_path / "out.json"
+    r = CliRunner().invoke(app, ["check", str(root), "--json", str(out), "--select", "S"])
+    assert r.exit_code == 0, r.output
+    assert "10 hidden/junk file(s) skipped" in r.output
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["summary"]["skipped_junk"] == 10
+    assert not [i for i in data["issues"] if i["check_id"].startswith("S")]

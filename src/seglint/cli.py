@@ -70,6 +70,7 @@ class _Run:
     layout: str
     result: PipelineResult
     check_ids: tuple[str, ...] = ()
+    skipped_junk: int = 0
 
 
 def _run(
@@ -113,7 +114,7 @@ def _run(
     checks = get_checks(sel, ign, experimental) if run_checks else []
     report_s004 = id_selected("S004", sel, ign) and run_checks
     result = run_pipeline(found.samples, checks, cfg, report_s004, workers=workers)
-    return _Run(cfg, found.layout, result, tuple(c.id for c in checks))
+    return _Run(cfg, found.layout, result, tuple(c.id for c in checks), found.skipped_junk)
 
 
 def _build_config(
@@ -303,6 +304,7 @@ def check(
                 dataset_normal=normal,
                 budget=budget_block,
                 provenance=effective_values(run.cfg),
+                skipped_junk=run.skipped_junk,
             )
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e
@@ -318,6 +320,7 @@ def check(
     if json_out is not None:
         try:
             data = build_report(res, run.cfg, str(path or images), run.layout, threshold)
+            data["summary"]["skipped_junk"] = run.skipped_junk
             data["dataset_normal"] = normal
             if budget_block:
                 data["budget"] = budget_block
@@ -330,11 +333,19 @@ def check(
                 f"judging against calibrated reference statistics "
                 f"({run.cfg.reference.n_samples} reference samples), not against this dataset"
             )
+        _print_junk(run.skipped_junk)
         _print_summary(res, max_examples=10)
         if budget:
             _print_budget(rows[:budget], budget)
     if any(i.severity >= threshold for i in res.issues):
         raise typer.Exit(1)
+
+
+def _print_junk(n: int) -> None:
+    if n:
+        console.print(
+            f"{n} hidden/junk file(s) skipped (._*, .DS_Store, __MACOSX/, Thumbs.db, desktop.ini)"
+        )
 
 
 def _print_summary(res: PipelineResult, max_examples: int) -> None:
@@ -448,6 +459,7 @@ def calibrate(
         f"wrote {output}: {len(run.result.samples)} samples scanned, {info['n_valid']} usable, "
         f"k = {run.cfg.thresholds.relative_k:g} ({sensitivity or 'balanced'})"
     )
+    _print_junk(run.skipped_junk)
     for note in info["notes"]:
         err_console.print(f"[yellow]warning:[/yellow] {note}")
 
@@ -477,11 +489,13 @@ def stats(
         splits[s.split or "-"] = splits.get(s.split or "-", 0) + 1
     cs = class_stats(res)
     if json_out is not None:
-        data = {"n_samples": len(res.samples), "layout": run.layout, "splits": splits, **cs}
+        data = {"n_samples": len(res.samples), "layout": run.layout, "splits": splits,
+                "skipped_junk": run.skipped_junk, **cs}  # fmt: skip
         json_out.write_text(json.dumps(data, indent=2), encoding="utf-8")
     console.print(
         f"samples: {len(res.samples)} (layout {run.layout}, {len(res.records)} readable pairs)"
     )
+    _print_junk(run.skipped_junk)
     console.print("splits: " + ", ".join(f"{k}={v}" for k, v in sorted(splits.items())))
     total = sum(cs["pixels"].values()) or 1
     table = Table("class", "name", "pixels", "fraction")
