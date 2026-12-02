@@ -582,14 +582,21 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
 - Measured: synthetic recall 100% (copies and originals) on 3 seeds, 0/150 clean false alarms
   per seed; ISIC: 0 duplicate groups.
 
-## L002 / L003 - near duplicates in the same split (WARNING) / across splits (ERROR)
+## L002 / L003 - near duplicates in the same split / across splits (INFO, WARNING or ERROR by tier)
 - Catches: pairs with pHash Hamming <= `near_dup_hamming` **and** dHash Hamming <=
   `near_dup_dhash_hamming`, not byte-identical (those are L001), also after mirroring or
   rotating one image (dihedral search, below). A pair is "across" when both samples have a split
   and the splits differ.
 - **Two tiers** (provisional, see "Near-duplicate tiers" below). A pair inside the tight
-  limits is `near_identical` (L002 WARNING, L003 ERROR); a pair that only passes the looser
-  limits is `similar` (L002 INFO, L003 WARNING). `Issue.data["tier"]` carries the tier.
+  limits is `near_identical`; a pair that only passes the looser limits is `similar`.
+  `Issue.data["tier"]` carries the tier. Severity (`checks/leakage.py` `tier_severity`, asserted
+  in `tests/test_leakage.py`):
+
+  | | `near_identical` | `similar` |
+  |---|---|---|
+  | L002, same split (equal splits, or either sample has no split) | WARNING | INFO |
+  | L003, across splits (both have a split and the names differ) | ERROR | WARNING |
+
 - **One finding per unordered pair** (not per sample). Primary `sample_id` = the lexicographically
   smaller id (A), `Issue.split` = A's split, B is in the data. `Issue.data` keys (L002, L003 and
   L004 share them): `sample_a`, `sample_b`, `split_a`, `split_b`, `phash_distance`,
