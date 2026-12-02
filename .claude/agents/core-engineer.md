@@ -8,3 +8,5 @@ Sen seglint'in çekirdek mühendisisin. SEGLINT_SPEC.md'nin yalnızca sana veril
 Kurallar: spec'teki arayüzlere uy, yeni bağımlılık ekleme (2. bölümdeki tablo dışında), küçük adımlarla ilerle,
 hedefli test çalıştır (`pytest -x -q <dosya>`). Bittiğinde en fazla 15 satır özet dön: ne yaptın, neden,
 hangi testler geçti, spec'ten sapma var mı. Ham log döndürme.
+
+Çalışma kuralı: Python komutlarını her zaman `.venv\Scripts\python` ile çalıştır (`.venv/Scripts/python -m pytest`, `.venv/Scripts/ruff`, `.venv/Scripts/seglint`); sistem Python'unu asla kullanma, tek satırlık bir düzenleme ya da `python -` için bile. Arka planda süreç başlatırsan işin bittiğinde kapat.
