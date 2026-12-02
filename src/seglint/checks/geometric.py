@@ -12,10 +12,11 @@ import math
 
 import numpy as np
 
-from seglint.checks._limits import SPECKLE_MIN_AREA, hole_limit
+from seglint.checks._limits import SPECKLE_MIN_AREA, hole_limit, small_view
 from seglint.checks._limits import speckle_limit as _speckle_limit
 from seglint.checks._robust import robust_z
 from seglint.checks.base import BaseCheck, register
+from seglint.checks.relative import describe, relative_findings, skip_notice
 from seglint.models import Severity
 
 __all__ = ["SPECKLE_MIN_AREA", "speckle_limit"]
@@ -26,17 +27,7 @@ def speckle_limit(cfg, record, cls: int) -> float:
     return _speckle_limit(cfg, cls, record.grid_area)
 
 
-def _small_view(record):
-    """(components, area, height, width) used for the speckle/hole checks G002 and G003: the
-    true-resolution confirmation when the pipeline made one, else the analysis grid."""
-    if record.fine_components is not None:
-        return record.fine_components, record.fine_area, record.height, record.width
-    return (
-        record.components,
-        record.grid_area,
-        record.comp_height or record.height,
-        record.comp_width or record.width,
-    )
+_small_view = small_view
 
 
 def _fg_components(cfg, record):
@@ -44,6 +35,40 @@ def _fg_components(cfg, record):
     for cls, comps in sorted(record.components.items()):
         if cls != cfg.background_index:
             yield cls, comps
+
+
+class _RelativeTier:
+    """G002/G003: absolute floor plus a dataset-relative tier (scope: dataset).
+
+    `run_record` yields the candidates of the absolute rule (all tiers). `run_dataset` keeps the
+    WARNING candidates (the fixed floor: they stay WARNING whatever the dataset looks like) and
+    turns an INFO candidate into a finding only when its measure is extreme relative to this
+    dataset (median +- k * scaled MAD, shared mechanism of the R checks); otherwise it is dropped.
+    """
+
+    group = ""
+    scope = "dataset"
+
+    def run_dataset(self, ctx, records):
+        valid = [r for r in records if r.valid_labels]
+        if len(valid) < ctx.config.thresholds.min_relative_samples:
+            out = skip_notice(ctx, len(valid))
+            relative = {}
+        else:
+            out, relative = [], relative_findings(ctx.config, valid, self.group)
+        for r in valid:
+            for issue in self.run_record(ctx, r):
+                if issue.severity >= Severity.WARNING:
+                    out.append(issue)
+                    continue
+                hit = relative.get((r.sample_id, issue.data["cls"]))
+                if hit is None:
+                    continue
+                top = {k: v for k, v in hit[1][0].items() if k != "_warn_at"}
+                issue.message = describe(top, issue.data["cls"])
+                issue.data = {**issue.data, **top, "tier": "relative"}
+                out.append(issue)
+        return out
 
 
 @register
@@ -73,9 +98,12 @@ class G001(BaseCheck):
 
 
 @register
-class G002(BaseCheck):
-    """Severity tiers: WARNING from `speckle_warn_count` specks in a class, else INFO."""
+class G002(_RelativeTier, BaseCheck):
+    """Absolute floor: WARNING from `speckle_warn_count` specks in a class. Below it a finding
+    (INFO) only when the speck count is extreme relative to this dataset (log1p scale,
+    `relative_k_speckles`)."""
 
+    group = "speckles"
     id = "G002"
     default_severity = Severity.WARNING
 
@@ -119,10 +147,13 @@ def hole_score(frac: float) -> float:
 
 
 @register
-class G003(BaseCheck):
-    """Severity tiers: WARNING when the small holes cover at least `small_hole_warn_area_frac`
-    of the class area (resolution independent), else INFO. Raw measures are kept in `data`."""
+class G003(_RelativeTier, BaseCheck):
+    """Absolute floor: WARNING when the small holes cover at least `small_hole_warn_area_frac` of
+    the class area (resolution independent). Below it a finding (INFO) only when the hole share
+    is extreme relative to this dataset (log scale, `relative_k_holes`). Raw measures stay in
+    `data`."""
 
+    group = "holes"
     id = "G003"
     default_severity = Severity.INFO
 
@@ -241,6 +272,12 @@ class G005(BaseCheck):
                         ratio=float(ratios[i]),
                         class_median=med,
                         robust_z=float(z[i]),
+                        # same fields as the R checks (the threshold here is robust z > k)
+                        measure="roughness",
+                        value=float(ratios[i]),
+                        median=med,
+                        k=thr,
+                        stats_source="class",
                     )
                 )
         return out

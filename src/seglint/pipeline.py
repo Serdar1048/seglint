@@ -13,6 +13,7 @@ import numpy as np
 from seglint.checks._limits import has_small_features
 from seglint.checks.base import Check, CheckContext, checks_by_id
 from seglint.config import Config
+from seglint.features import extract_class_features
 from seglint.hashing import image_hash_set
 from seglint.loaders.coco import rasterize
 from seglint.loaders.png_masks import load_image, load_mask
@@ -138,12 +139,14 @@ def build_record(
     pix = class_counts(m2, cfg.ignore_index)
     comps: dict[int, list[ComponentStat]] = {}
     fine: dict[int, list[ComponentStat]] | None = None
+    feats = {}
     gh, gw = m2.shape
     if not multichannel:
         grid = downscale_mask(m2, cfg.analysis_max_side)
         gh, gw = grid.shape
         skip = () if cfg.background_index < 0 else (cfg.background_index,)
         comps = extract_components(grid, cfg.ignore_index, skip)
+        feats = extract_class_features(grid, comps, cfg, pix, m2.shape[0] * m2.shape[1])
         if grid.shape != m2.shape and has_small_features(cfg, comps, gh * gw):
             # Confirm speckle/hole candidates at true resolution (the downscale can fragment a
             # connected mask); only ~1 in 5 ISIC masks needs this extra pass.
@@ -154,6 +157,7 @@ def build_record(
     return SampleRecord(
         sample.id, sample.split, m2.shape[0], m2.shape[1], pix, comps, sha, ph, dh, variants, thumb,
         comp_height=gh, comp_width=gw, fine_components=fine, valid_labels=not multichannel,
+        class_features=feats,
     )  # fmt: skip
 
 

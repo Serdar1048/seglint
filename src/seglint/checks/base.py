@@ -28,7 +28,7 @@ from seglint.config import Config
 from seglint.models import Issue, Sample, SampleRecord, Severity
 
 # Modules that may define checks; missing ones are skipped (they arrive phase by phase).
-CHECK_MODULES = ("structural", "statistical", "geometric", "leakage", "alignment")
+CHECK_MODULES = ("structural", "statistical", "geometric", "relative", "leakage", "alignment")
 
 
 @dataclass

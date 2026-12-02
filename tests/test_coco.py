@@ -123,7 +123,7 @@ def test_png_and_coco_polygons_give_identical_findings(tmp_path):
     assert findings(png) == findings(coco)
     kinds = {i.check_id for i in coco.issues}
     # the comparison is not vacuous: structural, statistical, geometric and leakage findings
-    assert {"S003", "T001", "G001", "G002", "G004", "L001", "L002"} <= kinds
+    assert {"S003", "T001", "G001", "G004", "L001", "L002", "R000"} <= kinds
 
 
 def test_category_ids_map_to_contiguous_classes(tmp_path):

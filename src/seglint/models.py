@@ -52,6 +52,30 @@ class ComponentStat:
     border_perimeter: float = 0.0
 
 
+@dataclass(frozen=True)
+class ClassFeatures:
+    """Mask-only features of one foreground class in one sample (image independent).
+
+    All values are dimensionless/normalised, so they do not depend on the mask resolution:
+    `area_frac` = class pixels / image pixels (true-size mask); `cx`, `cy` = centroid of all class
+    pixels in [0, 1] (pixel centres, x to the right, y downwards); `n_objects` = connected
+    components larger than the speckle limit (speckles are G002, not objects). The shape values
+    describe the LARGEST component only (a fragment's convex hull says "fragmented", which is
+    G001's job) and are None when the class has no component above the speckle limit:
+    `solidity` = area / convex hull area (0..1), `elongation` = sqrt(l1/l2) of the coordinate
+    covariance (PCA axis ratio, >= 1), `circularity` = 4*pi*A/P^2 clipped to 0..1 (P = the
+    cv2.arcLength of the outer contour, same as ComponentStat.perimeter).
+    """
+
+    area_frac: float
+    cx: float
+    cy: float
+    n_objects: int
+    solidity: float | None = None
+    elongation: float | None = None
+    circularity: float | None = None
+
+
 @dataclass
 class SampleRecord:
     """Features extracted in pass 1 so pass 2 never touches the disk."""
@@ -80,6 +104,8 @@ class SampleRecord:
     fine_components: dict[int, list[ComponentStat]] | None = None
     # False for multichannel masks without a palette: pixel counts/components are meaningless.
     valid_labels: bool = True
+    # class id -> mask-only features of every foreground class present (see ClassFeatures)
+    class_features: dict[int, ClassFeatures] = field(default_factory=dict)
 
     @property
     def fine_area(self) -> int:

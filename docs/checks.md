@@ -786,6 +786,226 @@ decided by looking at it.
   development venv to test compressed RLE (the test is skipped without it); the missing-package
   message has its own test (module import blocked).
 
+# Scope change: image-independent mask checks (T005, T006, R001-R004)
+
+seglint judges a mask on its own (absolute) and relative to the rest of the dataset (relative).
+Image-mask agreement is out of scope. The leakage checks L001-L004 stay as a secondary
+"dataset hygiene" module. Absolute findings are *suspicious*; relative findings are *extreme
+relative to this dataset* or *unusual for this dataset*, never "error" or "wrong": a rare but
+correct mask is exactly what the R checks list.
+
+Numbers in this part: "dev set" = 300 ISIC 2018 Task 1 samples (seed 9001, disjoint from the
+benchmark sets), used only to sanity-check these checks; the defaults below were fixed first
+(reasons given per check) and the dev flag rates were measured afterwards. They are flag rates,
+not false-alarm rates. "Synthetic" = `tests/fixtures/make_relative.py` (140 clean ellipse masks at
+two resolutions + 34 injected ones, 2 seeds), asserted in `tests/test_relative.py`.
+
+## Mask-only features (`SampleRecord.class_features`, pass 1)
+
+Per foreground class (background and `ignore_index` excluded) a `ClassFeatures` record:
+
+| Feature | Definition | Scale independent because |
+|---|---|---|
+| `area_frac` | class pixels / image pixels | true-size pixel counts, not the analysis grid |
+| `cx`, `cy` | centroid of all class pixels, pixel centres, divided by width / height | normalised |
+| `n_objects` | 8-connected components above the speckle limit (G002 limit) | speckles are G002's business |
+| `solidity` | component pixels / pixels of the rasterised convex hull (<= 1) | ratio |
+| `elongation` | sqrt(l1/l2) of the pixel-coordinate covariance (PCA axis ratio, >= 1) | ratio |
+| `circularity` | 4 pi A / P^2, P = `cv2.arcLength` outer contour, clipped to 1 | ratio |
+
+- **Shape features use the largest component, not the whole class.** The hull of a fragmented
+  class mostly measures the gap between fragments, which G001 already reports; the largest
+  component is the "main object". If a class only has speckles, the shape features are `None`.
+- **Elongation uses PCA, not the min-area rectangle**: it uses every pixel, changes smoothly with
+  the shape and has no rotation jumps. 1/12 (the variance of one pixel) is added to both
+  eigenvalues so a 1 px line stays finite. Disc and square give 1.0, an a:b ellipse a/b (tested,
+  also rotated).
+- **Circularity** is stored for reports and calibration but no check uses it yet. The contour
+  runs through pixel centres, so an ideal disc measures about 0.9 and a square 0.8, not 1.0.
+- Centroid, solidity, elongation and circularity are measured on the analysis grid (same
+  downscaling as the components); they are ratios, so a 9x larger copy of a mask gives the same
+  values within ~0.02 (tested). Area fraction is exact at any size.
+
+## Absolute checks (fixed thresholds, not calibrated)
+
+Both are sample scope, use true-size class pixel counts, and are skipped when
+`background_index < 0` (dense labelling: every pixel belongs to a class, so "foreground share" says
+nothing). T001 (empty mask) is reused as is; T005 only fires for a non-zero share.
+
+### T005 - near-empty mask (WARNING below 0.01% of the image, INFO below 0.1%)
+- Measures: share of the image covered by foreground classes (everything but background/ignore).
+- Thresholds: `near_empty_info_frac = 0.001`, `near_empty_warn_frac = 0.0001`. Fixed by reasoning,
+  not by data: below 0.1% of the image (about 1000 px of a 1 MP image) an object is a speck;
+  below 0.01% it is about 10 x 10 px on a 1 MP image, indistinguishable from a click.
+- False-positive risk: datasets of tiny objects (stars, cells at low magnification, small
+  defects); raise the limits or disable. A speck also triggers G002.
+- Measured: synthetic recall 6/6 (both seeds), 0/140 clean flagged. Dev set: 0 of 300.
+
+### T006 - mask covers (almost) the whole image (WARNING from 99%, INFO from 95%)
+- Measures: the same foreground share. Typical cause: inverted mask (background labelled as
+  foreground), a filled placeholder mask, or a missing background class.
+- Thresholds: `full_mask_info_frac = 0.95`, `full_mask_warn_frac = 0.99`. Fixed by reasoning: a
+  segmentation target that leaves less than 5% for the rest of the image is rarely a real
+  object-in-context; 1% is not a margin an annotator would leave on purpose.
+- False-positive risk: close-up datasets where the object really fills the frame, and datasets
+  where class 0 is not a background.
+- Measured: synthetic recall 4/4, 0/140 clean flagged. Dev set: 0 of 300.
+
+## Relative checks (R001-R004, dataset scope, pass 2)
+
+Method for every measure: the same measure over the dataset, per class, as median and scaled MAD
+(1.4826 x MAD). Area fraction, elongation and object count are log-transformed first (they are
+right-skewed and multiplicative). The normal range is `median +- k * scale` in the transformed
+space, mapped back to the measure's unit; a finding is a value outside it on the measure's
+"extreme" side. Reusable code: `seglint/relative.py` (see "Statistics API" below).
+
+- **k**: one global knob `thresholds.relative_k` (default 3.5, the conventional cut-off of the
+  modified z-score; not tuned on ISIC), with per-check overrides `relative_k_area_frac`,
+  `relative_k_position`, `relative_k_shape`, `relative_k_object_count`, `relative_k_holes` (G003),
+  `relative_k_speckles` (G002) (0 = use `relative_k`).
+  Both can also be set per class (`thresholds.per_class`).
+- **Severity**: INFO beyond k, WARNING beyond `relative_warn_factor` x k (default 2). Score is
+  `|z| / (warn_factor * k)`, so 1.0 marks the WARNING boundary.
+- **Per-class statistics**: a class with fewer than `min_class_samples` (30) samples uses the
+  statistics of all classes pooled, and the issue says so (`data.stats_source` is `"class"` or
+  `"global_fallback"`). If even the pooled sample is smaller than 30, the measure is not judged.
+- **Small datasets**: under `min_relative_samples` (50) samples with usable masks the R checks
+  are skipped and ONE notice (`R000`, INFO, `sample_id` "dataset") explains why. INFO, not
+  WARNING, so that a small dataset does not fail `--fail-on warning` for something it cannot fix.
+- **MAD = 0 rule** (more than half the values equal the median, typical for object count): the
+  scale falls back to 1.2533 x mean absolute deviation (a few odd values still stand out in an
+  otherwise constant set); then it is raised to a floor, `relative_min_scale_log = 0.2` for
+  log measures and `relative_min_scale_unit = 0.03` for measures in [0, 1]. The floor is an effect
+  size: with k = 3.5 a value within a factor exp(3.5 x 0.2) = 2.0 of the median (log measures) or
+  within 0.105 (unit measures) is never extreme however tight the rest of the data is. Without
+  it a dataset where 95% of the masks have one object would list every 2-object mask. The rule
+  is in `robust_stats()` and never divides by zero (tested for constant data too).
+- `Issue.data` of every finding: `measure`, `value`, `median`, `scaled_mad` (raw, may be 0),
+  `scale` (effective), `scale_rule` (`mad` | `mean_ad` | `floor`), `normal_range` `[lo, hi]` as
+  used (clipped to [0, 1] for fractions/positions, to >= 1 for counts), `k`, `z`, `direction`,
+  `stats_source`, `n_stats`, `class`, and `others` (further extreme measures of the same check
+  for the same sample and class). One issue per sample, class and check; the message reads like
+  "class 1 area fraction 91.0% is extreme relative to this dataset (median 12.0% in this class,
+  normal range 3.0%-38.0%) (unusual for this dataset)".
+
+Dev-set flag rates (300 samples, share of samples with at least one finding), by `relative_k`:
+
+| k | R001 | R002 | R003 | R004 |
+|---|---|---|---|---|
+| 2.5 | 0% | 10.7% | 4.7% | 2.0% |
+| 3 | 0% | 5.0% | 3.3% | 2.0% |
+| **3.5 (default)** | 0% | 3.0% | 2.0% | 0.3% |
+| 5 | 0% | 0.7% | 0.7% | 0.3% |
+
+Dev-set distributions (class 1, median; p1 / p99): area fraction 13.0% (0.7% / 76.8%),
+centroid x 0.49 (0.33 / 0.63), centroid y 0.50 (0.37 / 0.65), solidity 0.95 (0.75 / 1.00),
+elongation 1.30 (1.02 / 2.30), object count 1 (p99 2). Other checks on the same set: G003 12.0%,
+G004 6.0%, G005 0.7%, G001/G002/T001/T005/T006 0%.
+
+### R001 - area fraction extreme for this dataset (INFO / WARNING)
+- Measures: class area / image area, log scale, both tails. Why it matters: an unusually tiny or
+  huge mask for this dataset often means a truncated annotation, a wrong class or a wrong crop.
+- False alarms: datasets whose objects legitimately range over orders of magnitude. On the dev
+  set (log scale 1.3, area fraction 0.7% to 77%) the normal range at k = 3.5 is wider than
+  0.0004%-100%, so R001 flags nothing there at any k from 2.5 to 5. That is the honest answer:
+  a dataset this broad has no extreme area in the relative sense; the absolute T005/T006 cover
+  the absurd ends. R001 is meant for datasets with a narrow area distribution.
+- Measured: synthetic recall 6/6 (3 tiny, 3 huge), 0/140 clean flagged, both seeds.
+
+### R002 - centroid position extreme for this dataset (INFO / WARNING)
+- Measures: centroid x and y separately (identity scale, both tails); the larger deviation is
+  reported. Why it matters: a mask far from where the dataset normally puts its object can be
+  a shifted or misplaced mask.
+- False alarms: datasets whose composition varies by design (multiple objects, scene images), and
+  off-centre but correct objects (it is the position of the whole class, so a class with two
+  objects sits between them). On the dev set the 9 findings (centroid 0.24-0.34 or 0.64-0.68)
+  are lesions that sit off-centre in the mask; this check does not look at the image, so it
+  cannot tell whether the lesion really is there.
+- Measured: synthetic recall 6/6, 0/140 clean flagged, both seeds. Dev 3.0%.
+
+### R003 - shape extreme for this dataset (INFO / WARNING)
+- Measures: solidity of the largest component (low tail only: convex is never suspicious) and
+  elongation (log scale, both tails). Why it matters: a mask that is far more concave or
+  stretched than the rest can be a bad polygon, a merged or cut object.
+- False alarms: datasets with legitimately varied shapes (vessels, roads, cracks); then the
+  spread is broad and the check stays quiet.
+- Measured: synthetic recall 6/6 (3 C shapes, 3 thin bars), 0/140 clean flagged. Dev 2.0%
+  (all low solidity, 0.67-0.76).
+
+### R004 - object count extreme for this dataset (INFO / WARNING)
+- Measures: number of components above the speckle limit, log scale, both tails (in practice the
+  high tail: the floor keeps a count of 1 or 2 normal when the median is 1). Companion of G001,
+  which has an absolute cap (`max_components_per_class = 10`).
+- False alarms: datasets that mix single and multi-instance images.
+- Measured: synthetic recall 6/6 (6 objects against a median of 1), 0/140 clean flagged. Dev
+  0.3% (one mask with 3 objects).
+
+## What changed in G001-G005
+
+- **G001 (fragments)**: unchanged. It stays an absolute cap by decision (more than `max_components_per_class`
+  non-speckle components is always suspicious); the relative companion is R004. Merging them would
+  weaken the cap on datasets that are fragmented throughout.
+- **G002 (speckles)**: now scope dataset, with an absolute floor and a relative tier.
+  - Old: any class with a speck component (area <= `max(4, speckle_max_area_frac * area)`) was a
+    finding, INFO for 1-2 specks, WARNING from `speckle_warn_count` (3).
+  - New: the WARNING tier is unchanged and independent of the dataset (3 or more specks are
+    suspicious everywhere). Below it, a finding (INFO) is raised only when the class's speck count
+    is extreme relative to this dataset: measure `speck_count` over all samples that have the class
+    (zero included), `log1p` transform, high tail only, median +- k * scaled MAD with the shared
+    mechanism (per class, global fallback below `min_class_samples`, MAD = 0 rule and floor of the
+    R checks). k = `relative_k_speckles` (0 = `relative_k`). 1-2 specks in a dataset where most
+    masks have a couple are therefore nothing; 1-2 specks in an otherwise clean dataset are INFO
+    with R-style data (`measure`, `value`, `median`, `scaled_mad`, `normal_range`, `k`,
+    `stats_source`, `class`, `tier = "relative"`) and the "extreme relative to this dataset" wording.
+  - Datasets under `min_relative_samples` have no statistics: only the WARNING floor remains and
+    the R000 notice is emitted.
+  - Measured: dev set 0 of 300 flagged before and after (ISIC masks have no specks at true
+    resolution). Synthetic recall 8/8 on both seeds (the injected 3-6 specks are above the floor),
+    0/120 clean flagged.
+- **G003 (small holes)**: same construction.
+  - Old: any class with a small hole was a finding, INFO below `small_hole_warn_area_frac` (0.2% of
+    the class area), WARNING from it.
+  - New: the WARNING floor (share >= 0.2%) is unchanged. Below it a finding (INFO) only when the
+    small-hole share (small-hole area / class area) is extreme relative to this dataset: measure
+    `hole_share` over all samples that have the class, log transform, high tail only, k =
+    `relative_k_holes`. A sample without small holes counts as `HOLE_FLOOR = 1e-6` (zero cannot be
+    log-transformed; about 3x below the smallest ISIC hole share). Choice: "has a small hole, value
+    within the dataset's normal range" now gives NOTHING (not INFO), because in a dataset where
+    pockets are routine (ragged upsampled masks) an INFO on each of them is the list-flooding that
+    made G003 the most frequent finding.
+  - Measured on the dev set (300 ISIC samples, k = 3.5): old 12.0% flagged (36: 28 INFO + 8
+    WARNING); new 12.0% (8 WARNING from the floor + 28 INFO relative). Nothing was filtered: only
+    12% of the ISIC masks have a small hole, so the median is the floor value and every hole is
+    extreme for this dataset (normal range up to 0.004% of the class area, holes 0.01%-0.18%). The
+    relative tier removes findings only in datasets where holes are the norm (tested with
+    synthetic records: 70% of masks with 1-3 px holes gives no INFO, a 45 px hole there still
+    does). Synthetic recall 6/6 on both seeds, 0/120 clean flagged.
+- **G004 (border)**: unchanged (no threshold).
+- **G005 (jagged boundary)**: statistic and threshold unchanged (per class median/MAD of
+  perimeter/sqrt(area), `jagged_mad_z = 10`, minimum 20 components): it already was the relative
+  pattern, with the same MAD = 0 fallback as the R checks (`robust_z`). Only `Issue.data` gained
+  `measure`, `value`, `median`, `k`, `stats_source` so reports can print it like the R findings.
+  It is NOT converted to the shared mechanism, because that would change its behaviour and
+  `jagged_mad_z` must not be re-tuned on the perturbation benchmark. **G005 is weak**: it finds
+  pixel-level ragged outlines but 0% of smoothly roughened boundaries (docs/benchmarks.md, "Rough
+  boundary v2": 0% on the perturbed samples of the realistic mix), because smooth displacement
+  barely changes perimeter/sqrt(area) relative to the natural spread of lesion shapes. Treat G005
+  as "finds ragged masks", not as a boundary-quality measure; no check covers the smooth case.
+
+## Statistics API (for `seglint calibrate`)
+
+All in `seglint/relative.py`; thresholds stay in `Config.thresholds`.
+- `MEASURES: dict[str, MeasureSpec]`: `area_frac`, `centroid_x`, `centroid_y`, `solidity`,
+  `elongation`, `object_count`, `hole_share`, `speck_count` (group, ClassFeatures attribute, transform, tail, label).
+- `robust_stats(values, transform="identity"|"log"|"log1p", min_scale=0.0, source="class") -> RobustStats | None`
+  with `n`, `median` (own unit), `scaled_mad` (raw), `scale` (effective), `scale_rule`,
+  `transform`, `percentiles {1,5,25,50,75,95,99}` (own unit), `source`.
+- `measure_stats(records, cfg, measure) -> {class_id: RobustStats, None: global RobustStats}`
+  (classes below `min_class_samples` map to the pooled stats with `source="global_fallback"`;
+  `{}` when the pool is too small); `dataset_stats(records, cfg) -> {measure: that dict}`.
+- `normal_range(stats, k) -> (lo, hi)`, `deviation(stats, value) -> signed z`,
+  `collect_values(records, measure) -> {class_id: [(record, value)]}`, `k_for(cfg, spec, cls)`.
+
 # Known limitations (per check)
 
 Read every finding as *suspicious*. **ISIC rates in this catalog are flag rates** (share of masks
@@ -810,7 +1030,11 @@ sets unless stated otherwise.
   is not found. **G003**: pixel-level pockets of ragged or upsampled masks are common (12.3% of
   ISIC masks), so the INFO level is very frequent; the WARNING tier (share of class area, 0.002)
   is provisional. **G004**: any contact with the border counts (8.8% of ISIC masks).
-- **G005**: weak on mild roughness. Injected boundary noise of 0.5% of the short side is found in
+- **T005/T006/R001-R004**: see "Scope change". R001 flags nothing on ISIC (wide area
+  distribution); R002 and R003 list off-centre or concave masks that may be correct; T006 fires on
+  genuine close-ups; none of them looks at the image.
+- **G005**: weak on mild roughness and blind to smooth boundary deformation (0% in the v2
+  perturbation benchmark). Injected boundary noise of 0.5% of the short side is found in
   4.5% of the cases at the default `jagged_mad_z = 10` (13.5% at 7, 36.5% at 5), 1% in 25% (79%
   at 7, 97.5% at 5), 2% in 95.5%, 4% in 98% (200 clean ISIC masks, current code; the older
   100-mask run before the largest-component rule gave 16% / 73% / 97% for 1%). Lower thresholds find more but lengthen

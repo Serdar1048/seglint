@@ -25,3 +25,17 @@ def has_small_features(cfg, components, area: float) -> bool:
             if c.area <= s or any(a <= h for a in c.hole_areas):
                 return True
     return False
+
+
+def small_view(record):
+    """(components, area, height, width) used for the speckle/hole checks G002 and G003 and their
+    relative measures: the true-resolution confirmation when the pipeline made one, else the
+    analysis grid."""
+    if record.fine_components is not None:
+        return record.fine_components, record.fine_area, record.height, record.width
+    return (
+        record.components,
+        record.grid_area,
+        record.comp_height or record.height,
+        record.comp_width or record.width,
+    )

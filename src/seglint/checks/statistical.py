@@ -59,6 +59,71 @@ class T001(BaseCheck):
         ]
 
 
+def _fg_share(ctx, record) -> float | None:
+    """Share of the image covered by foreground classes (everything except background and
+    ignore); None when there is no background class (dense labelling: not meaningful)."""
+    bg = ctx.config.background_index
+    if bg < 0 or not record.valid_labels:
+        return None
+    fg = sum(n for c, n in record.class_pixel_counts.items() if c != bg)
+    return fg / record.fine_area if record.fine_area else None
+
+
+@register
+class T005(BaseCheck):
+    """Near-empty mask: foreground covers 0 < share < near_empty_info_frac of the image.
+    WARNING below near_empty_warn_frac, else INFO. Absolute (fixed) thresholds; T001 covers 0."""
+
+    id = "T005"
+    default_severity = Severity.WARNING
+
+    def run_record(self, ctx, record):
+        share = _fg_share(ctx, record)
+        th = ctx.config.thresholds
+        if share is None or share <= 0 or share >= th.near_empty_info_frac:
+            return []
+        fg_px = round(share * record.fine_area)
+        return [
+            self.issue(
+                record,
+                f"mask is almost empty: foreground covers {share:.4%} of the image "
+                f"({fg_px} px); suspicious unless tiny objects are expected",
+                1 - share / th.near_empty_info_frac,
+                severity=Severity.WARNING if share < th.near_empty_warn_frac else Severity.INFO,
+                foreground_frac=share,
+                foreground_px=fg_px,
+            )
+        ]
+
+
+@register
+class T006(BaseCheck):
+    """Mask covers (almost) the whole image: foreground share >= full_mask_info_frac. WARNING from
+    full_mask_warn_frac, else INFO. Absolute (fixed) thresholds."""
+
+    id = "T006"
+    default_severity = Severity.WARNING
+
+    def run_record(self, ctx, record):
+        share = _fg_share(ctx, record)
+        th = ctx.config.thresholds
+        if share is None or share < th.full_mask_info_frac:
+            return []
+        return [
+            self.issue(
+                record,
+                f"mask covers {share:.1%} of the image; suspicious (is the background missing?)",
+                0.5
+                + 0.5
+                * min(
+                    1.0, (share - th.full_mask_info_frac) / max(1e-9, 1 - th.full_mask_info_frac)
+                ),
+                severity=Severity.WARNING if share >= th.full_mask_warn_frac else Severity.INFO,
+                foreground_frac=share,
+            )
+        ]
+
+
 def _class_universe(ctx, records) -> list[int]:
     seen = {c for r in records for c in r.class_pixel_counts}
     return sorted(seen | set(ctx.config.classes))

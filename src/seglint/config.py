@@ -44,6 +44,24 @@ class Thresholds:
     split_drift_z: float = 5.0
     split_drift_min_tv: float = 0.03
     min_split_samples: int = 30
+    # T005/T006 (absolute, fixed): foreground share of the whole image
+    near_empty_info_frac: float = 0.001  # 0 < share < this: INFO (near-empty)
+    near_empty_warn_frac: float = 0.0001  # 0 < share < this: WARNING
+    full_mask_info_frac: float = 0.95  # share >= this: INFO (mask covers almost the whole image)
+    full_mask_warn_frac: float = 0.99  # share >= this: WARNING
+    # R001-R004 (relative to the dataset): normal range = median +- k * scaled MAD
+    relative_k: float = 3.5  # the one global knob (3.5 = conventional modified-z cut-off)
+    relative_k_area_frac: float = 0.0  # per-check override of relative_k (0 = use relative_k)
+    relative_k_position: float = 0.0
+    relative_k_shape: float = 0.0
+    relative_k_object_count: float = 0.0
+    relative_k_holes: float = 0.0  # G003 relative tier
+    relative_k_speckles: float = 0.0  # G002 relative tier
+    relative_warn_factor: float = 2.0  # WARNING instead of INFO beyond this many times k
+    relative_min_scale_log: float = 0.2  # floor of the scale of log-transformed measures
+    relative_min_scale_unit: float = 0.03  # floor of the scale of measures in [0, 1]
+    min_class_samples: int = 30  # fewer samples of a class: fall back to all-class statistics
+    min_relative_samples: int = 50  # fewer samples in the dataset: relative checks are skipped
     # class id -> overrides of the fields above
     per_class: dict[int, dict[str, Any]] = field(default_factory=dict)
 
