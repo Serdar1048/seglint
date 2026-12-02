@@ -64,8 +64,11 @@ part of this release):
 - a **coarse polygon** that covers much more than the object,
 - a **wrong mask** (a mask belonging to another image).
 
-Measured evidence (older seglint versions, ISIC 2018 Task 1, one dataset; details and caveats in
-[docs/benchmarks.md](docs/benchmarks.md)):
+Measured evidence (ISIC 2018 Task 1, one dataset; details and caveats in
+[docs/benchmarks.md](docs/benchmarks.md)). **These numbers were measured with seglint's earlier
+defaults, when G004 (border contact), T003 and G005 were still on.** Most of the shift and relocate
+detections came from G004, which is now off by default, so with the current defaults those rates
+should be lower; a re-measurement with the new defaults is planned.
 
 - Blind test (60 masks, one reviewer): 8 of 30 flagged and 6 of 30 unflagged masks were labelled
   problematic (27% vs 20%, intervals overlap): no evidence that the flags separate them.

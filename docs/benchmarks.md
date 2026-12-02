@@ -83,6 +83,12 @@ Nothing (checks, thresholds, tests) was changed before or after the labelling.
   id, check name or score. Allowed labels: OK, SORUNLU (clearly wrong or suspicious mask),
   EMIN_DEGILIM (unsure). The reviewer used no EMIN_DEGILIM label.
 
+> **Old defaults.** These results were measured with seglint's earlier defaults, when G004
+> (border contact), T003 (resolution outliers) and G005 (jagged boundary) were on. 15 of the 30
+> flagged samples came from those three checks (T003 7, G005 7, G004 1). G004 and T003 are now
+> dataset-profile information and G005 is experimental, all off by default, so the flagged group
+> would look different with the current defaults. A re-measurement with the new defaults is planned.
+
 **Results** ("problematic" = labelled SORUNLU; 95% intervals are Wilson score intervals):
 
 | Group | Problematic | Rate | 95% interval |
@@ -165,6 +171,12 @@ gitignored `bench_out/`):
 | specks | 3 | 10 | 30 | discs added outside the mask, radius 1-2% of L |
 | rough_boundary | 0.5% | 1% | 2% | each contour point jittered by up to that fraction of L, refilled |
 | wrong_mask | - | - | - | mask of another of the 300 samples, resized to this image |
+
+> **Old defaults.** These results were measured with seglint's earlier defaults, when G004
+> (border contact), T003 (resolution outliers) and G005 (jagged boundary) were on. Most of the
+> shift and relocate detections came from G004 (see the last column). G004 is now off by default,
+> so with the current defaults these rates should be lower. A re-measurement with the new defaults
+> is planned.
 
 **Results (v1):**
 
