@@ -398,3 +398,126 @@ limit the speed-up; with large images the compute share is bigger. A first attem
 vs 10.3 s, but other work was running on the machine and the code changed between the two runs;
 that run was discarded and the table is from the repeat. Real-data reference: ISIC, 2594 pairs,
 8 workers, all checks, 162.5 s (large JPEGs dominate: decoding and hashing the files).
+
+# Phase 3: leakage and duplicates (L), COCO input
+
+Same conventions as above: everything is *suspicious*, never a verdict; "flag rate" is the share
+of samples with at least one finding; numbers were measured (ISIC = ISIC 2018 Task 1, 2594 images,
+aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/make_leakage.py`).
+
+## Hashes and the banded index
+
+- `seglint/hashing.py` (no third-party hashing library). Both hashes come from one 64x64
+  area-averaged grayscale copy of the decoded image. **pHash**: 32x32 version, `cv2.dct`, the 8x8
+  low-frequency block against its median (64 bits; the median split makes pHash distances
+  *even* numbers). **dHash**: 9x8 version, each cell darker than its right neighbour.
+- The record keeps both (`SampleRecord.phash/dhash`, filled in pass 1 from the image that was
+  decoded anyway).
+- **Index** (`find_near_pairs`): the 64-bit hash is split into k+1 bands; two hashes within
+  Hamming distance k agree exactly on at least one band (pigeonhole), so only hashes sharing a
+  band value are compared in full; identical hashes are collapsed first. Test
+  (`tests/test_hashing.py`): on random hashes with planted pairs at distance 0..k+3 and exact
+  duplicates, 6 seeds x k in {0, 1, 4, 8, 16}: the pair set equals the brute-force set in all 30
+  cases. Limitation: a bucket shared by very many hashes (e.g. thousands of identical blank
+  images) still produces all its pairs.
+- **Cost** (ISIC, first 40 files, 1 process, ~0.8 Mpx): hashing from the decoded array 7.5 ms
+  with a first version (separate gray conversion and resize per hash), 3.2 ms with the shared
+  64x64 reduction (decode itself 10.7 ms). Decoding a JPEG with `draft` mode would cost 2.4 ms but
+  the pipeline needs the full decode for the structural checks anyway, and the hash then differs
+  from the full-decode hash by up to 4 bits, so it was not used. Whole pass 1 (S+T+G checks, 150
+  random ISIC samples, 1 process, file cache warm): 75.5 s / 74.6 s without hashing, 83.9 s /
+  83.3 s with it (two runs each), about +11% (59 ms per sample on images up to several Mpx).
+
+## L001 - byte-identical image (ERROR across splits, WARNING in the same split)
+- Catches: samples whose image files have the same sha256. Every member of a group is reported
+  (severity ERROR if another member is in a different split). No threshold.
+- False-positive risk: a dataset that deliberately repeats an image (augmentation copies on
+  disk); samples without a split are always "same split".
+- Measured: synthetic recall 100% (copies and originals) on 3 seeds, 0/150 clean false alarms
+  per seed; ISIC: 0 duplicate groups.
+
+## L002 / L003 - near duplicates in the same split (WARNING) / across splits (ERROR)
+- Catches: pairs with pHash Hamming <= `near_dup_hamming` **and** dHash Hamming <=
+  `near_dup_dhash_hamming`, not byte-identical (those are L001). A pair is "across" when both
+  samples have a split and the splits differ. One finding per sample; `data.partners` lists the
+  closest partners with both distances; score = 1 - pHash distance / (limit + 1).
+- Thresholds (provisional):
+
+  | threshold | old | new |
+  |---|---|---|
+  | `near_dup_hamming` (pHash) | 4 (spec default, pHash only) | 6 |
+  | `near_dup_dhash_hamming` | not existing | 8 |
+
+- Measurements behind them.
+  1. *Unrelated baseline, ISIC.* Distance from every image to its nearest other image. pHash:
+     p0.5 2, p1 2, p5 6, p10 8, p25 10, median 14; images whose nearest neighbour is within d:
+     d=0 10, d=2 34, d=4 80, d=6 186, d=8 352, d=10 705. dHash: d=2 52, d=4 197, d=6 494, d=8 921.
+     ISIC photos share a similar composition (round field, centred lesion), so pHash alone
+     already links many different lesions: pHash <= 4 gives 51 pairs, but their dHash distances
+     spread from 0 to 32 (only 24 pairs have dHash <= 6). By eye (subjective, not verified) a
+     sample of the pairs with dHash <= 4 were re-photographs or re-processed versions of one
+     lesion, and a sample of pairs with pHash <= 4 but dHash >= 16 were different lesions. Hence
+     the second hash.
+  2. *Lightly modified copies of real images.* 150 random ISIC images (seed 0, downscaled to
+     600 px for speed), modified in memory only, recall by pair limits (pHash/dHash):
+
+     | modification | 4 / 6 | 6 / 8 (chosen) |
+     |---|---|---|
+     | resize 0.75 / 0.5 | 100% / 99% | 100% / 100% |
+     | JPEG quality 65 / 30 | 100% / 100% | 100% / 100% |
+     | brightness +15 | 99% | 100% |
+     | contrast x1.15 | 97% | 100% |
+     | noise sigma 3 | 98% | 99% |
+     | crop 1% / 2% / 3% / 5% per side | 82% / 43% / 20% / 3% | 95% / 72% / 43% / 11% |
+     | horizontal flip | 0% | 0% |
+
+  3. *Synthetic* (`make_leakage_dataset`, 150 clean images per seed, copies of other images
+     injected: 10 exact across splits + 5 in the same split, and per modification 6 across + 3
+     in the same split; the copy and its original must both be flagged). Over 3 seeds: L001,
+     L002, L003 recall 100% each (pooled non-crop copies), clean false alarms 0/150 per seed and
+     per check; the T/G synthetic dataset (2 seeds x 120 clean samples) gets no L finding either.
+     Distances copy -> original, 10 seeds: resize, JPEG, brightness, noise <= 4 (pHash) and <= 3
+     (dHash); the clean nearest-neighbour pHash distance is at least 14.
+  4. *Why 6/8 and not larger.* Pairs on ISIC by limits (pHash/dHash): 2/4 14 pairs, 4/6 24, 6/8
+     39 (76 images, 2.9%), 8/10 90, 10/12 214. Going from 4/6 to 6/8 adds 15 pairs and lifts the
+     recall for a 1% crop from 82% to 95% on real images; by eye (subjective) about half of a
+     random sample of those 15 added pairs looked related, so the extra recall costs precision.
+     8/10 more than doubles the list and was not chosen.
+- Known weak spot: pHash is not crop-robust. A crop of 1% per side is found in 95% of the real
+  ISIC images with 6/8, a 2% crop only in 72%. In the synthetic set (1 px off every side of a
+  96x128 image) the recall is 67% (60 of 90 over 10 seeds; 33% with the old 4/6 limits), so crops
+  are excluded from the pooled recall above and tracked apart
+  (`test_small_crop_is_the_known_weak_spot`). Mirrored or rotated copies are not found at all.
+- False-positive risk: datasets of near-identical frames (video, burst, serial sections); there
+  an L002 list is expected, not an error. L003 is an ERROR because train/test overlap inflates
+  scores, but the pair may be intentional.
+
+### ISIC result (suspicious pairs, aggregate)
+ISIC has no splits, so the pair search is split independent. **L001: 0 groups** (no identical
+files). **Near-duplicate pairs (6/8): 39 pairs over 76 images (2.9% of all images)**, forming 37
+groups (36 pairs and one group of four); pHash distances 0 (5 pairs), 2 (11), 4 (10), 6 (13);
+dHash 0-8. Without splits all of them are L002 (76 samples). To exercise L003, random splits
+(seed 0, 70/15/15, assigned to the samples only for this experiment) give L002 on 32 samples
+(1.2%) and L003 on 45 samples (1.7%). The pair list for manual review (ids and distances) is
+written to `bench_out/isic/near_duplicate_pairs.csv`; whether a pair is a real duplicate has to
+be decided by looking at it.
+
+## COCO input (`--format coco --coco-json FILE [--images DIR]`)
+- `seglint/loaders/coco.py`. Each COCO image becomes a sample whose mask is rasterized from its
+  annotations when it is loaded (pass 1), so every S/T/G/L check works unchanged. Sample id =
+  `file_name` without extension; no splits; images are looked up under `--images`, else
+  `<json dir>/images`, else the json's directory.
+- Category ids map to contiguous classes 1..N in ascending id order (0 = background); the names
+  become `cfg.classes` unless `--classes` is given. Polygons: `cv2.fillPoly`. RLE: uncompressed
+  (`counts` a list) is decoded in seglint; compressed RLE needs `pycocotools`
+  (`pip install "seglint[coco]"`, imported only when needed; the core imports without it and the
+  CLI exits 2 with that message). Painting order: crowd annotations (`iscrowd=1`) first as
+  `ignore_index`, then instances largest area first, so smaller objects stay on top.
+- Declared `height`/`width` define the mask size, so a mismatch with the real image is S003;
+  images without annotations give an empty mask (T001); bbox-only annotations are skipped.
+- Test (`tests/test_coco.py`): one synthetic dataset (32 samples, hand-made integer polygons)
+  written as PNG masks and as COCO polygons gives identical records (class pixel counts, sha256,
+  pHash/dHash) and the identical list of findings (check, sample, severity, score), which
+  includes S003, T001, G001, G002, G004, L001, L002. pycocotools 2.0.11 was installed into the
+  development venv to test compressed RLE (the test is skipped without it); the missing-package
+  message has its own test (module import blocked).

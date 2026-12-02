@@ -13,6 +13,8 @@ import numpy as np
 from seglint.checks._limits import has_small_features
 from seglint.checks.base import Check, CheckContext, checks_by_id
 from seglint.config import Config
+from seglint.hashing import image_hashes
+from seglint.loaders.coco import rasterize
 from seglint.loaders.png_masks import load_image, load_mask
 from seglint.models import ComponentStat, Issue, Sample, SampleRecord, Severity
 
@@ -123,8 +125,10 @@ def extract_components(
     return out
 
 
-def build_record(sample: Sample, mask: np.ndarray, cfg: Config) -> SampleRecord:
-    """Extract shared features once. phash/dhash stay 0 until hashing.py (phase 3).
+def build_record(
+    sample: Sample, mask: np.ndarray, cfg: Config, image: np.ndarray | None = None
+) -> SampleRecord:
+    """Extract shared features once; pHash/dHash come from `image` when it is given.
 
     Class pixel counts use the true-size mask; components use the downscaled analysis grid.
     """
@@ -144,8 +148,9 @@ def build_record(sample: Sample, mask: np.ndarray, cfg: Config) -> SampleRecord:
             # connected mask); only ~1 in 5 ISIC masks needs this extra pass.
             fine = extract_components(m2, cfg.ignore_index, skip)
     sha = _sha256(sample.image_path) if sample.image_path else ""
+    ph, dh = image_hashes(image) if image is not None else (0, 0)
     return SampleRecord(
-        sample.id, sample.split, m2.shape[0], m2.shape[1], pix, comps, sha,
+        sample.id, sample.split, m2.shape[0], m2.shape[1], pix, comps, sha, ph, dh,
         comp_height=gh, comp_width=gw, fine_components=fine, valid_labels=not multichannel,
     )  # fmt: skip
 
@@ -165,6 +170,11 @@ def _process_sample(
             image = load_image(s.image_path)
         except Exception as e:  # corrupt file must not stop the scan
             errs.append(f"image {s.image_path.name}: {e}")
+    if s.mask_path is None and s.ann_ref is not None:  # COCO: rasterize the annotations
+        try:
+            mask = rasterize(s.ann_ref, cfg.ignore_index)
+        except Exception as e:
+            errs.append(f"annotations of {s.id}: {e}")
     if s.mask_path is not None:
         try:
             mask = load_mask(s.mask_path, cfg.binary, cfg.palette or None, cfg.ignore_index)
@@ -188,7 +198,7 @@ def _process_sample(
     record = None
     if complete:
         try:
-            record = build_record(s, mask, cfg)
+            record = build_record(s, mask, cfg, image)
         except Exception as e:
             ctx.load_errors[s.id] = f"feature extraction failed: {e}"
     for c in sample_checks:

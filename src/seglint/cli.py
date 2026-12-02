@@ -15,6 +15,7 @@ from seglint import __version__
 from seglint.checks.base import get_checks, id_selected
 from seglint.config import Config, ConfigError, load_config, parse_classes, parse_palette
 from seglint.loaders.base import DatasetNotFoundError
+from seglint.loaders.coco import discover_coco
 from seglint.loaders.png_masks import discover
 from seglint.models import Severity
 from seglint.pipeline import PipelineResult, run_pipeline
@@ -76,9 +77,10 @@ def _run(
     workers: int = 1,
     background: int | None = None,
     analysis_max_side: int | None = None,
+    coco_json: Path | None = None,
 ) -> _Run:
-    if fmt != "png":
-        raise _fail(f"format {fmt!r} is not supported yet (only 'png')")
+    if fmt not in ("png", "coco"):
+        raise _fail(f"unknown format {fmt!r} (png or coco)")
     try:
         cfg = load_config(path, config_file)
         if mask_suffix is not None:
@@ -96,7 +98,12 @@ def _run(
             cfg.classes = parse_classes(raw)
         if palette is not None:
             cfg.palette = parse_palette(json.loads(palette.read_text(encoding="utf-8")))
-        found = discover(path, layout, images, masks, cfg.mask_suffix)
+        if fmt == "coco":
+            found = discover_coco(coco_json or _json_path(path), images)
+            if not cfg.classes:
+                cfg.classes = dict(found.classes)
+        else:
+            found = discover(path, layout, images, masks, cfg.mask_suffix)
     except (ConfigError, DatasetNotFoundError) as e:
         raise _fail(str(e)) from e
     except (OSError, ValueError) as e:  # unreadable / malformed classes or palette JSON
@@ -108,8 +115,12 @@ def _run(
     return _Run(cfg, found.layout, result)
 
 
+def _json_path(path: Path | None) -> Path | None:
+    return path if path is not None and path.suffix.lower() == ".json" else None
+
+
 PathArg = Annotated[Path | None, typer.Argument(help="Dataset root directory.")]
-FormatOpt = Annotated[str, typer.Option("--format", help="png or coco.")]
+FormatOpt = Annotated[str, typer.Option("--format", help="png or coco (needs --coco-json).")]
 ImagesOpt = Annotated[Path | None, typer.Option("--images", help="Images directory (layout C).")]
 MasksOpt = Annotated[Path | None, typer.Option("--masks", help="Masks directory (layout C).")]
 LayoutOpt = Annotated[str | None, typer.Option("--layout", help="Force layout A, B or C.")]
@@ -119,6 +130,7 @@ IgnoreIdxOpt = Annotated[int | None, typer.Option("--ignore-index")]
 BinaryOpt = Annotated[bool, typer.Option("--binary", help="Normalize 0/255 masks to 0/1.")]
 PaletteOpt = Annotated[Path | None, typer.Option("--palette", help="palette.json")]
 ConfigOpt = Annotated[Path | None, typer.Option("--config", help="seglint.toml path.")]
+CocoOpt = Annotated[Path | None, typer.Option("--coco-json", help="COCO annotation file.")]
 
 
 @app.command()
@@ -157,6 +169,7 @@ def check(
     json_out: Annotated[Path | None, typer.Option("--json", help="Write JSON report.")] = None,
     max_examples: Annotated[int, typer.Option("--max-examples")] = 50,
     config_file: ConfigOpt = None,
+    coco_json: CocoOpt = None,
     quiet: Annotated[bool, typer.Option("-q", "--quiet")] = False,
 ) -> None:
     """Lint a segmentation dataset. Exit 1 if issues reach --fail-on, 2 on usage/IO errors."""
@@ -166,7 +179,7 @@ def check(
         raise _fail(str(e)) from e
     run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
                palette, select, ignore, experimental, config_file, True, workers, background,
-               analysis_max_side)  # fmt: skip
+               analysis_max_side, coco_json)  # fmt: skip
     res = run.result
     if report is not None:
         err_console.print("[yellow]warning:[/yellow] --report (HTML) is not available yet; ignored")
@@ -213,11 +226,12 @@ def stats(
     binary: BinaryOpt = False,
     palette: PaletteOpt = None,
     config_file: ConfigOpt = None,
+    coco_json: CocoOpt = None,
     json_out: Annotated[Path | None, typer.Option("--json", help="Write stats as JSON.")] = None,
 ) -> None:
     """Summary only: sample count, split distribution, class histogram."""
     run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
-               palette, None, None, False, config_file, False)  # fmt: skip
+               palette, None, None, False, config_file, False, coco_json=coco_json)  # fmt: skip
     res = run.result
     splits: dict[str, int] = {}
     for s in res.samples:

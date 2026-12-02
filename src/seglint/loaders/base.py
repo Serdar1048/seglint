@@ -17,6 +17,7 @@ class LoadResult:
     samples: list[Sample]
     layout: str  # "A" | "B" | "C"
     splits: list[str] = field(default_factory=list)
+    classes: dict[int, str] = field(default_factory=dict)  # index -> name (COCO categories)
 
 
 class Loader(Protocol):

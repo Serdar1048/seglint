@@ -20,7 +20,7 @@ def synthetic(request, tmp_path_factory):
     root = tmp_path_factory.mktemp(f"tg{request.param}")
     gt = make_stat_geo_dataset(root, seed=request.param)
     cfg = Config(classes=dict(TG_CLASSES))
-    res = run_pipeline(discover(root).samples, get_checks(select=["T", "G"]), cfg)
+    res = run_pipeline(discover(root).samples, get_checks(select=["T", "G", "L"]), cfg)
     return gt, res
 
 

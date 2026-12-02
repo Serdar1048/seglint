@@ -88,7 +88,8 @@ def test_corrupt_file_reported_as_s004(dataset, tmp_path):
     assert r.exit_code == 1
     rep = json.loads(out.read_text())
     assert [i["check_id"] for i in rep["issues"]] == ["S004"]
-    assert runner.invoke(app, ["check", str(dataset), "--ignore", "S004"]).exit_code == 0
+    # train/val hold identical images by construction: L001 is expected, so ignore it as well
+    assert runner.invoke(app, ["check", str(dataset), "--ignore", "S004,L001"]).exit_code == 0
 
 
 @pytest.mark.parametrize(

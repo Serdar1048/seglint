@@ -21,7 +21,8 @@ class ConfigError(Exception):
 class Thresholds:
     speckle_max_area_frac: float = 0.0001
     max_components_per_class: int = 10
-    near_dup_hamming: int = 4
+    near_dup_hamming: int = 6  # pHash; was 4 (spec default), see docs/checks.md (L002)
+    near_dup_dhash_hamming: int = 8  # dHash confirmation of a pHash candidate pair
     jagged_mad_z: float = 10.0
     small_hole_max_area_frac: float = 0.0005
     speckle_warn_count: int = 3
