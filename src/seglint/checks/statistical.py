@@ -92,6 +92,8 @@ class T005(BaseCheck):
                 severity=Severity.WARNING if share < th.near_empty_warn_frac else Severity.INFO,
                 foreground_frac=share,
                 foreground_px=fg_px,
+                threshold=th.near_empty_info_frac,
+                warn_threshold=th.near_empty_warn_frac,
             )
         ]
 
@@ -120,6 +122,8 @@ class T006(BaseCheck):
                 ),
                 severity=Severity.WARNING if share >= th.full_mask_warn_frac else Severity.INFO,
                 foreground_frac=share,
+                threshold=th.full_mask_info_frac,
+                warn_threshold=th.full_mask_warn_frac,
             )
         ]
 

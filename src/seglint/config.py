@@ -70,6 +70,14 @@ class Thresholds:
 
 
 @dataclass
+class Reference:
+    """Frozen statistics of a calibration run: measure -> {class id | None (global): stats}."""
+
+    n_samples: int  # samples with usable masks in the reference set
+    stats: dict[str, dict[int | None, Any]] = field(default_factory=dict)  # RobustStats values
+
+
+@dataclass
 class Config:
     ignore_index: int = 255
     mask_suffix: str = ""
@@ -83,6 +91,12 @@ class Config:
     # most this many pixels; 0 disables downscaling. Areas stay relative, see docs/checks.md.
     analysis_max_side: int = 1024
     thresholds: Thresholds = field(default_factory=Thresholds)
+    # Frozen reference statistics written by `seglint calibrate` (None: statistics are computed
+    # from the scanned dataset itself).
+    reference: Reference | None = None
+    # Provenance of every value that was not left at its default: "classes", "binary", ...,
+    # "thresholds.<name>" -> "cli" | "user config" | "calibrated" (absent = "default").
+    sources: dict[str, str] = field(default_factory=dict)
 
     @property
     def known_classes(self) -> set[int] | None:
@@ -119,43 +133,131 @@ def parse_palette(raw: Any) -> dict[tuple[int, int, int], int]:
     return out
 
 
-def config_from_dict(data: dict[str, Any]) -> Config:
-    cfg = Config()
-    known = {"ignore_index", "mask_suffix", "classes", "binary", "allow_empty_masks", "thresholds",
-             "background_index", "analysis_max_side"}  # fmt: skip
-    unknown = set(data) - known
+_TOP_KEYS = {"ignore_index", "mask_suffix", "classes", "binary", "allow_empty_masks",
+             "thresholds", "background_index", "analysis_max_side"}  # fmt: skip
+
+
+def _apply(cfg: Config, data: dict[str, Any], source: str) -> None:
+    """Write the values of one config layer into `cfg` and record their `source`."""
+    unknown = set(data) - _TOP_KEYS
     if unknown:
         raise ConfigError(f"unknown config keys: {', '.join(sorted(unknown))}")
     try:
-        if "ignore_index" in data:
-            cfg.ignore_index = int(data["ignore_index"])
-        if "mask_suffix" in data:
-            cfg.mask_suffix = str(data["mask_suffix"])
-        if "binary" in data:
-            cfg.binary = bool(data["binary"])
-        if "background_index" in data:
-            cfg.background_index = int(data["background_index"])
+        for key, conv in (("ignore_index", int), ("mask_suffix", str), ("binary", bool),
+                          ("background_index", int), ("allow_empty_masks", bool)):  # fmt: skip
+            if key in data:
+                setattr(cfg, key, conv(data[key]))
+                cfg.sources[key] = source
         if "analysis_max_side" in data:
             cfg.analysis_max_side = max(0, int(data["analysis_max_side"]))
-        if "allow_empty_masks" in data:
-            cfg.allow_empty_masks = bool(data["allow_empty_masks"])
+            cfg.sources["analysis_max_side"] = source
     except (TypeError, ValueError) as e:
         raise ConfigError(f"invalid config value: {e}") from e
     if "classes" in data:
         cfg.classes = parse_classes(data["classes"])
+        cfg.sources["classes"] = source
     th = dict(data.get("thresholds", {}))
-    per_class = th.pop("per_class", {})
+    per_class = th.pop("per_class", None)
     t_known = {f.name for f in fields(Thresholds)} - {"per_class"}
     bad = set(th) - t_known
     if bad:
         raise ConfigError(f"unknown thresholds: {', '.join(sorted(bad))}")
     for k, v in th.items():
-        setattr(cfg.thresholds, k, type(getattr(cfg.thresholds, k))(v))
+        try:
+            setattr(cfg.thresholds, k, type(getattr(cfg.thresholds, k))(v))
+        except (TypeError, ValueError) as e:
+            raise ConfigError(f"invalid value for thresholds.{k}: {e}") from e
+        cfg.sources[f"thresholds.{k}"] = source
+    if per_class is not None:
+        try:
+            cfg.thresholds.per_class = {int(k): dict(v) for k, v in per_class.items()}
+        except (ValueError, TypeError) as e:
+            raise ConfigError(f"invalid thresholds.per_class: {e}") from e
+        cfg.sources["thresholds.per_class"] = source
+
+
+def parse_reference(cal: dict[str, Any]) -> Reference | None:
+    """`[calibrated.stats.<measure>.<global|class_N>]` tables -> Reference (None: no stats)."""
+    from seglint.relative import MEASURES, PERCENTILES, RobustStats
+
+    raw = cal.get("stats")
+    if not raw:
+        return None
     try:
-        cfg.thresholds.per_class = {int(k): dict(v) for k, v in per_class.items()}
-    except (ValueError, TypeError) as e:
-        raise ConfigError(f"invalid thresholds.per_class: {e}") from e
+        n_samples = int(cal.get("n_valid", 0))
+        stats: dict[str, dict[int | None, Any]] = {}
+        for measure, per in raw.items():
+            if measure not in MEASURES:
+                raise ConfigError(f"unknown measure in calibrated.stats: {measure}")
+            out: dict[int | None, Any] = {}
+            for key, t in per.items():
+                if key == "global":
+                    cls: int | None = None
+                elif key.startswith("class_"):
+                    cls = int(key[6:])
+                else:
+                    raise ConfigError(f"bad calibrated.stats.{measure} table: {key}")
+                out[cls] = RobustStats(
+                    int(t["n"]), float(t["median"]), float(t["scaled_mad"]), float(t["scale"]),
+                    str(t["scale_rule"]), str(t["transform"]),
+                    {p: float(t[f"p{p}"]) for p in PERCENTILES if f"p{p}" in t},
+                    "global" if cls is None else "class",
+                )  # fmt: skip
+            stats[measure] = out
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        raise ConfigError(f"invalid [calibrated] statistics: {e!r}") from e
+    return Reference(n_samples, stats)
+
+
+def config_from_dict(data: dict[str, Any]) -> Config:
+    """Layers, weakest first: defaults < `[calibrated]` (written by `seglint calibrate`) < the
+    user's own keys. CLI flags are applied on top by the caller."""
+    cfg = Config()
+    data = dict(data)
+    cal = data.pop("calibrated", None)
+    if cal is not None:
+        if not isinstance(cal, dict):
+            raise ConfigError("'calibrated' must be a table")
+        layer = {**cal.get("options", {}), "thresholds": cal.get("thresholds", {})}
+        _apply(cfg, layer, "calibrated")
+        cfg.reference = parse_reference(cal)
+    _apply(cfg, data, "user config")
     return cfg
+
+
+SENSITIVITY_K = {"strict": 2.5, "balanced": 3.5, "relaxed": 5.0}
+
+
+def apply_sensitivity(cfg: Config, name: str, source: str = "cli") -> None:
+    """`--sensitivity`: set `relative_k` to the preset and clear the per-check overrides, so one
+    flag moves every relative check. strict = 2.5 (flags more), balanced = 3.5, relaxed = 5.0."""
+    if name not in SENSITIVITY_K:
+        raise ConfigError(f"unknown sensitivity {name!r} (strict, balanced or relaxed)")
+    th = cfg.thresholds
+    th.relative_k = SENSITIVITY_K[name]
+    cfg.sources["thresholds.relative_k"] = f"{source} (--sensitivity {name})"
+    for f in fields(Thresholds):
+        if f.name.startswith("relative_k_"):
+            setattr(th, f.name, 0.0)
+            cfg.sources.pop(f"thresholds.{f.name}", None)
+
+
+def source_of(cfg: Config, key: str) -> str:
+    return cfg.sources.get(key, "default")
+
+
+def effective_values(cfg: Config) -> list[tuple[str, Any, str]]:
+    """(key, effective value, source) of every config value, for `check --explain-config`."""
+    rows: list[tuple[str, Any, str]] = []
+    for key in ("ignore_index", "mask_suffix", "binary", "background_index", "analysis_max_side",
+                "allow_empty_masks", "classes"):  # fmt: skip
+        rows.append((key, getattr(cfg, key), source_of(cfg, key)))
+    for f in fields(Thresholds):
+        v = getattr(cfg.thresholds, f.name)
+        if f.name == "per_class" and not v:
+            continue
+        rows.append((f"thresholds.{f.name}", v, source_of(cfg, f"thresholds.{f.name}")))
+    return rows
 
 
 def _read_toml(path: Path) -> dict[str, Any]:

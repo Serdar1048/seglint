@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -164,7 +164,8 @@ def k_for(cfg, spec: MeasureSpec, cls: int | None = None) -> float:
     """k of a measure: per-check override (`relative_k_<group>`), else `relative_k`; both can be
     overridden per class through `thresholds.per_class`."""
     th = cfg.thresholds
-    own = th.for_class(cls, f"relative_k_{spec.group}") if cls is not None else 0.0
+    name = f"relative_k_{spec.group}"
+    own = th.for_class(cls, name) if cls is not None else getattr(th, name)
     if own:
         return float(own)
     return float(th.for_class(cls, "relative_k") if cls is not None else th.relative_k)
@@ -204,6 +205,16 @@ def measure_stats(
     th = cfg.thresholds
     ms = min_scale_for(cfg, spec)
     by_cls = collect_values(records, measure, cfg)
+    ref = getattr(cfg, "reference", None)
+    if ref is not None:  # frozen statistics of a calibration run replace the scanned dataset's
+        rs = ref.stats.get(measure, {})
+        if None not in rs:
+            return {}
+        out_ref: dict[int | None, RobustStats] = {None: rs[None]}
+        fb = replace(rs[None], source="global_fallback")
+        for cls in by_cls:
+            out_ref[cls] = rs.get(cls, fb)
+        return out_ref
     pooled = [v for items in by_cls.values() for _, v in items]
     glob = robust_stats(pooled, spec.transform, ms, "global")
     if glob is None or glob.n < th.min_class_samples:
@@ -216,6 +227,27 @@ def measure_stats(
         else:
             out[cls] = fallback
     return out
+
+
+def skip_reason(cfg, n_valid: int) -> str | None:
+    """Why relative checks cannot run (None: they can). With a calibrated reference the size of
+    the reference set counts, not the size of the scanned batch."""
+    need = cfg.thresholds.min_relative_samples
+    ref = getattr(cfg, "reference", None)
+    if ref is not None:
+        if ref.n_samples < need:
+            return (
+                f"the calibrated reference has only {ref.n_samples} samples with usable masks, "
+                f"at least {need} are needed for dataset statistics (min_relative_samples); "
+                "re-run `seglint calibrate` on a larger dataset"
+            )
+        return None
+    if n_valid < need:
+        return (
+            f"{n_valid} samples with usable masks, at least {need} are needed for dataset "
+            "statistics (min_relative_samples)"
+        )
+    return None
 
 
 def dataset_stats(records: Sequence[SampleRecord], cfg) -> dict[str, dict[int | None, RobustStats]]:

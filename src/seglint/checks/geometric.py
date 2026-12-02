@@ -18,6 +18,7 @@ from seglint.checks._robust import robust_z
 from seglint.checks.base import BaseCheck, register
 from seglint.checks.relative import describe, relative_findings, skip_notice
 from seglint.models import Severity
+from seglint.relative import skip_reason
 
 __all__ = ["SPECKLE_MIN_AREA", "speckle_limit"]
 
@@ -51,7 +52,7 @@ class _RelativeTier:
 
     def run_dataset(self, ctx, records):
         valid = [r for r in records if r.valid_labels]
-        if len(valid) < ctx.config.thresholds.min_relative_samples:
+        if skip_reason(ctx.config, len(valid)):
             out = skip_notice(ctx, len(valid))
             relative = {}
         else:
@@ -92,6 +93,7 @@ class G001(BaseCheck):
                         cls=cls,
                         n_components=n,
                         limit=cap,
+                        threshold=cap,
                     )
                 )
         return out
@@ -128,6 +130,8 @@ class G002(_RelativeTier, BaseCheck):
                         n_specks=len(areas),
                         areas=areas[:20],
                         limit=lim,
+                        threshold=lim,  # speck size limit (grid px)
+                        warn_threshold=warn,  # specks per class for WARNING
                     )
                 )
         return out
@@ -187,6 +191,8 @@ class G003(_RelativeTier, BaseCheck):
                         holes_per_mpx=len(small) / mpx if mpx else 0.0,
                         areas=small[:20],
                         limit=lim,
+                        threshold=lim,  # hole size limit (grid px)
+                        warn_threshold=warn,  # hole share of the class for WARNING
                     )
                 )
         return out
@@ -264,9 +270,9 @@ class G005(BaseCheck):
                 out.append(
                     self.issue(
                         rec,
-                        f"class {cls} boundary is unusually jagged: perimeter/sqrt(area) = "
-                        f"{ratios[i]:.2f} vs class median {med:.2f} (robust z {z[i]:.1f}) "
-                        "(suspicious)",
+                        f"class {cls} boundary is extreme relative to this dataset (jagged): "
+                        f"perimeter/sqrt(area) = {ratios[i]:.2f} vs class median {med:.2f} "
+                        f"(robust z {z[i]:.1f}) (unusual for this dataset)",
                         float(z[i]) / (2 * thr),
                         cls=cls,
                         ratio=float(ratios[i]),

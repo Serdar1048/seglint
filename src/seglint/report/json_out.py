@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from seglint import __version__
-from seglint.config import Config
+from seglint.config import Config, effective_values
 from seglint.models import Severity
 from seglint.pipeline import PipelineResult
 
@@ -51,7 +51,14 @@ def build_report(
             "fail_on": fail_on.name,
         },
         "config": {
-            **{k: v for k, v in asdict(cfg).items() if k not in ("palette", "classes")},
+            **{
+                k: v
+                for k, v in asdict(cfg).items()
+                if k not in ("palette", "classes", "reference", "sources")
+            },
+            # where every effective value comes from: cli | user config | calibrated | default
+            "provenance": {key: src for key, _, src in effective_values(cfg)},
+            "reference": {"n_samples": cfg.reference.n_samples} if cfg.reference else None,
             "classes": {str(k): v for k, v in cfg.classes.items()},
             "palette": {",".join(map(str, k)): v for k, v in cfg.palette.items()},
         },

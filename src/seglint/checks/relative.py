@@ -18,6 +18,7 @@ from seglint.relative import (
     k_for,
     measure_stats,
     normal_range,
+    skip_reason,
 )
 
 SKIP_KEY = "relative_skip_notice"
@@ -36,23 +37,36 @@ def _fmt(measure: str, v: float) -> str:
 
 def skip_notice(ctx, n_valid: int) -> list[Issue]:
     """The single R000 notice for a dataset below `min_relative_samples` (once per run)."""
-    if ctx.cache.get(SKIP_KEY):
+    reason = skip_reason(ctx.config, n_valid)
+    if ctx.cache.get(SKIP_KEY) or reason is None:
         return []
     ctx.cache[SKIP_KEY] = True
-    need = ctx.config.thresholds.min_relative_samples
     return [
         Issue(
             "R000",
             Severity.INFO,
             "dataset",
             None,
-            f"relative checks (R001-R004, relative tiers of G002/G003) skipped: {n_valid} samples "
-            f"with usable masks, at least {need} are needed for dataset statistics "
-            "(min_relative_samples)",
+            f"relative checks (R001-R004, relative tiers of G002/G003) skipped: {reason}",
             1.0,
-            {"n_samples": n_valid, "min_relative_samples": need},
+            {
+                "n_samples": n_valid,
+                "min_relative_samples": ctx.config.thresholds.min_relative_samples,
+                "reference": ctx.config.reference is not None,
+            },
         )
     ]
+
+
+def shown_range(measure: str, stats, k: float) -> tuple[float, float]:
+    """normal_range clipped to what the measure can take (shares/positions stay in [0, 1],
+    counts at their minimum)."""
+    lo, hi = normal_range(stats, k)
+    if measure in BOUNDED:
+        return max(0.0, lo), min(1.0, hi)
+    if measure in ("object_count", "speck_count"):
+        return max(1.0 if measure == "object_count" else 0.0, lo), hi
+    return lo, hi
 
 
 def relative_findings(cfg, valid, group: str) -> dict[tuple[str, int], tuple[object, list[dict]]]:
@@ -70,11 +84,7 @@ def relative_findings(cfg, valid, group: str) -> dict[tuple[str, int], tuple[obj
         for cls, items in collect_values(valid, name, cfg).items():
             st = stats[cls]
             k = k_for(cfg, spec, cls)
-            lo, hi = normal_range(st, k)
-            if name in BOUNDED:  # a share/position cannot leave [0, 1]
-                lo, hi = max(0.0, lo), min(1.0, hi)
-            elif name in ("object_count", "speck_count"):
-                lo = max(1.0 if name == "object_count" else 0.0, lo)
+            lo, hi = shown_range(name, st, k)
             for rec, v in items:
                 z = deviation(st, v)
                 low = z < -k and spec.side in ("both", "low")
@@ -122,7 +132,7 @@ class _Relative(BaseCheck):
     def run_dataset(self, ctx, records):
         cfg = ctx.config
         valid = [r for r in records if r.valid_labels]
-        if len(valid) < cfg.thresholds.min_relative_samples:
+        if skip_reason(cfg, len(valid)):
             return skip_notice(ctx, len(valid))
         found = relative_findings(cfg, valid, self.group)
         out = []

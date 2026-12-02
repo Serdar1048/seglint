@@ -12,8 +12,18 @@ from rich.console import Console
 from rich.table import Table
 
 from seglint import __version__
+from seglint.calibrate import render as render_calibration
+from seglint.calibrate import split_head
 from seglint.checks.base import get_checks, id_selected
-from seglint.config import Config, ConfigError, load_config, parse_classes, parse_palette
+from seglint.config import (
+    Config,
+    ConfigError,
+    apply_sensitivity,
+    effective_values,
+    load_config,
+    parse_classes,
+    parse_palette,
+)
 from seglint.loaders.base import DatasetNotFoundError
 from seglint.loaders.coco import discover_coco
 from seglint.loaders.png_masks import discover
@@ -22,6 +32,7 @@ from seglint.pipeline import PipelineResult, run_pipeline
 from seglint.report.html import dataset_label, write_report
 from seglint.report.html import export_examples as export_examples_png
 from seglint.report.json_out import build_report, class_stats, write_json
+from seglint.review import budget_summary, dataset_normal, rank_samples, stats_for
 
 app = typer.Typer(
     name="seglint",
@@ -81,26 +92,13 @@ def _run(
     background: int | None = None,
     analysis_max_side: int | None = None,
     coco_json: Path | None = None,
+    sensitivity: str | None = None,
 ) -> _Run:
     if fmt not in ("png", "coco"):
         raise _fail(f"unknown format {fmt!r} (png or coco)")
     try:
-        cfg = load_config(path, config_file)
-        if mask_suffix is not None:
-            cfg.mask_suffix = mask_suffix
-        if ignore_index is not None:
-            cfg.ignore_index = ignore_index
-        if binary:
-            cfg.binary = True
-        if background is not None:
-            cfg.background_index = background
-        if analysis_max_side is not None:
-            cfg.analysis_max_side = max(0, analysis_max_side)
-        if classes is not None:
-            raw = json.loads(classes.read_text(encoding="utf-8"))
-            cfg.classes = parse_classes(raw)
-        if palette is not None:
-            cfg.palette = parse_palette(json.loads(palette.read_text(encoding="utf-8")))
+        cfg = _build_config(path, config_file, mask_suffix, ignore_index, binary, background,
+                            analysis_max_side, classes, palette, sensitivity)  # fmt: skip
         if fmt == "coco":
             found = discover_coco(coco_json or _json_path(path), images)
             if not cfg.classes:
@@ -118,10 +116,53 @@ def _run(
     return _Run(cfg, found.layout, result, tuple(c.id for c in checks))
 
 
+def _build_config(
+    path: Path | None,
+    config_file: Path | None,
+    mask_suffix: str | None,
+    ignore_index: int | None,
+    binary: bool,
+    background: int | None,
+    analysis_max_side: int | None,
+    classes: Path | None,
+    palette: Path | None,
+    sensitivity: str | None,
+) -> Config:
+    """Config file layers (see config.py) with the CLI flags on top; sources are recorded."""
+    cfg = load_config(path, config_file)
+    cli = cfg.sources
+    if mask_suffix is not None:
+        cfg.mask_suffix, cli["mask_suffix"] = mask_suffix, "cli"
+    if ignore_index is not None:
+        cfg.ignore_index, cli["ignore_index"] = ignore_index, "cli"
+    if binary:
+        cfg.binary, cli["binary"] = True, "cli"
+    if background is not None:
+        cfg.background_index, cli["background_index"] = background, "cli"
+    if analysis_max_side is not None:
+        cfg.analysis_max_side, cli["analysis_max_side"] = max(0, analysis_max_side), "cli"
+    if classes is not None:
+        cfg.classes = parse_classes(json.loads(classes.read_text(encoding="utf-8")))
+        cli["classes"] = "cli"
+    if palette is not None:
+        cfg.palette = parse_palette(json.loads(palette.read_text(encoding="utf-8")))
+    if sensitivity is not None:
+        apply_sensitivity(cfg, sensitivity)
+    return cfg
+
+
 def _json_path(path: Path | None) -> Path | None:
     return path if path is not None and path.suffix.lower() == ".json" else None
 
 
+SensitivityOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--sensitivity",
+        help="strict (k=2.5) | balanced (k=3.5, default) | relaxed (k=5.0): how far from the "
+        "dataset's normal a mask must be to count as extreme.",
+    ),
+]
 PathArg = Annotated[Path | None, typer.Argument(help="Dataset root directory.")]
 FormatOpt = Annotated[str, typer.Option("--format", help="png or coco (needs --coco-json).")]
 ImagesOpt = Annotated[Path | None, typer.Option("--images", help="Images directory (layout C).")]
@@ -201,6 +242,23 @@ def check(
     max_examples: Annotated[int, typer.Option("--max-examples")] = 50,
     config_file: ConfigOpt = None,
     coco_json: CocoOpt = None,
+    sensitivity: SensitivityOpt = None,
+    budget: Annotated[
+        int | None,
+        typer.Option(
+            "--budget",
+            min=1,
+            help="Return the N most suspicious samples (below-threshold ones fill the list). "
+            "Wins over --sensitivity.",
+        ),
+    ] = None,
+    explain_config: Annotated[
+        bool,
+        typer.Option(
+            "--explain-config",
+            help="Print every effective config value with its source and exit 0 (no scan).",
+        ),
+    ] = False,
     quiet: Annotated[bool, typer.Option("-q", "--quiet")] = False,
 ) -> None:
     """Lint a segmentation dataset. Exit 1 if issues reach --fail-on, 2 on usage/IO errors."""
@@ -208,10 +266,24 @@ def check(
         threshold = Severity.parse(fail_on)
     except ValueError as e:
         raise _fail(str(e)) from e
+    ignored_sensitivity = None
+    if budget is not None and sensitivity is not None:
+        ignored_sensitivity, sensitivity = sensitivity, None  # --budget wins
+        if not quiet:
+            err_console.print(
+                f"note: --budget {budget} given, so --sensitivity {ignored_sensitivity} is "
+                "ignored (the list has a fixed size; thresholds stay as configured)"
+            )
+    if explain_config:
+        _explain(path, config_file, mask_suffix, ignore_index, binary, background,
+                 analysis_max_side, classes, palette, sensitivity, budget)  # fmt: skip
+        raise typer.Exit(0)
     run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
                palette, select, ignore, experimental, config_file, True, workers, background,
-               analysis_max_side, coco_json)  # fmt: skip
+               analysis_max_side, coco_json, sensitivity)  # fmt: skip
     res = run.result
+    stats, skipped = stats_for(res, run.cfg) if (json_out or budget) else ({}, "")
+    rows = rank_samples(res, run.cfg, stats) if budget else []
     if report is not None:
         try:
             info = write_report(
@@ -237,13 +309,24 @@ def check(
             console.print(f"exported {len(files)} example images to {export_examples}")
     if json_out is not None:
         try:
-            write_json(
-                build_report(res, run.cfg, str(path or images), run.layout, threshold), json_out
+            data = build_report(res, run.cfg, str(path or images), run.layout, threshold)
+            data["dataset_normal"] = dataset_normal(
+                res, run.cfg, stats, skipped, sensitivity, budget
             )
+            if budget:
+                data["budget"] = budget_summary(rows, budget, ignored_sensitivity)
+            write_json(data, json_out)
         except OSError as e:
             raise _fail(f"cannot write {json_out}: {e}") from e
     if not quiet:
+        if run.cfg.reference is not None:
+            console.print(
+                f"judging against calibrated reference statistics "
+                f"({run.cfg.reference.n_samples} reference samples), not against this dataset"
+            )
         _print_summary(res, max_examples=10)
+        if budget:
+            _print_budget(rows[:budget], budget)
     if any(i.severity >= threshold for i in res.issues):
         raise typer.Exit(1)
 
@@ -263,6 +346,104 @@ def _print_summary(res: PipelineResult, max_examples: int) -> None:
     for i in sorted(res.issues, key=lambda i: -i.score)[:max_examples]:
         top.add_row(f"{i.score:.2f}", i.check_id, i.sample_id, i.message)
     console.print(top)
+    if any(i.check_id in RELATIVE_NOTE_IDS or i.data.get("tier") == "relative" for i in res.issues):
+        console.print(
+            "note: relative findings (R001-R004, relative tiers of G002/G003, G005) mean "
+            "'extreme relative to this dataset', not 'error'."
+        )
+
+
+RELATIVE_NOTE_IDS = {"R001", "R002", "R003", "R004", "G005"}
+
+
+def _print_budget(rows: list[dict], budget: int) -> None:
+    n_below = sum(1 for r in rows if r["below_threshold"])
+    table = Table("#", "sample", "status", "z/k", "why", title=f"Review list (budget {budget})")
+    for r in rows:
+        why = r["why"]
+        text = r["message"] or (
+            f"class {why['class']} {why['label']} {why['value']:.4g} "
+            f"(median {why['median']:.4g}, normal {why['normal_range'][0]:.4g}-"
+            f"{why['normal_range'][1]:.4g})"
+            if why
+            else ""
+        )
+        status = "below threshold" if r["below_threshold"] else ",".join(r["checks"])
+        table.add_row(str(r["rank"]), r["sample_id"], status, f"{r['ratio']:.2f}", text)
+    console.print(table)
+    if n_below:
+        console.print(
+            f"{len(rows) - n_below} of {len(rows)} rows crossed a threshold; {n_below} are "
+            "below threshold (filled up to the budget by suspicion score)."
+        )
+
+
+def _explain(path, config_file, mask_suffix, ignore_index, binary, background,
+             analysis_max_side, classes, palette, sensitivity, budget) -> None:  # fmt: skip
+    try:
+        cfg = _build_config(path, config_file, mask_suffix, ignore_index, binary, background,
+                            analysis_max_side, classes, palette, sensitivity)  # fmt: skip
+    except (ConfigError, OSError, ValueError) as e:
+        raise _fail(str(e)) from e
+    table = Table("key", "value", "source", title="Effective configuration")
+    for key, value, source in effective_values(cfg):
+        table.add_row(key, str(value), source)
+    console.print(table)
+    ref = cfg.reference
+    console.print(
+        f"relative statistics: calibrated reference ({ref.n_samples} samples)"
+        if ref
+        else "relative statistics: computed from the scanned dataset"
+    )
+    if budget:
+        console.print(f"budget: {budget} (list of the {budget} most suspicious samples)")
+
+
+@app.command()
+def calibrate(
+    path: PathArg = None,
+    fmt: FormatOpt = "png",
+    images: ImagesOpt = None,
+    masks: MasksOpt = None,
+    layout: LayoutOpt = None,
+    mask_suffix: SuffixOpt = None,
+    classes: ClassesOpt = None,
+    ignore_index: IgnoreIdxOpt = None,
+    binary: BinaryOpt = False,
+    palette: PaletteOpt = None,
+    config_file: ConfigOpt = None,
+    coco_json: CocoOpt = None,
+    workers: Annotated[int, typer.Option("--workers", min=1)] = 1,
+    background: Annotated[int | None, typer.Option("--background")] = None,
+    analysis_max_side: Annotated[int | None, typer.Option("--analysis-max-side")] = None,
+    sensitivity: SensitivityOpt = None,
+    output: Annotated[Path, typer.Option("-o", "--output", help="TOML file to write.")] = Path(
+        "seglint.toml"
+    ),
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite an existing file not written by calibrate.")
+    ] = False,
+) -> None:
+    """Scan a dataset and write seglint.toml: proposed thresholds + frozen reference statistics."""
+    head = split_head(output) if output.exists() else None
+    if output.exists() and head is None and not force:
+        raise _fail(f"{output} exists and was not written by `seglint calibrate`; use --force")
+    run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
+               palette, None, None, False, config_file, False, workers, background,
+               analysis_max_side, coco_json, sensitivity or "balanced")  # fmt: skip
+    text, info = render_calibration(
+        run.cfg, run.result.records, len(run.result.samples), sensitivity or "balanced", head
+    )
+    try:
+        output.write_text(text, encoding="utf-8")
+    except OSError as e:
+        raise _fail(f"cannot write {output}: {e}") from e
+    console.print(
+        f"wrote {output}: {len(run.result.samples)} samples scanned, {info['n_valid']} usable, "
+        f"k = {run.cfg.thresholds.relative_k:g} ({sensitivity or 'balanced'})"
+    )
+    for note in info["notes"]:
+        err_console.print(f"[yellow]warning:[/yellow] {note}")
 
 
 @app.command()
