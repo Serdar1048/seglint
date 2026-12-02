@@ -1069,12 +1069,29 @@ clears the per-check `relative_k_*` overrides (one flag moves every relative che
 
 **`--budget N`** returns the N most suspicious samples (`budget.rows` in the JSON, "Review list"
 in the terminal) and wins over `--sensitivity` (which is then ignored, said in the output and in
-`budget.overrides_sensitivity`). Sort key per sample: (has a finding of an absolute check, its
-highest severity, ratio, highest finding score). `ratio` = max over the sample's classes and
-measures of |z| / k (one-sided measures count their extreme tail only); 1.0 is exactly the
-threshold, so it exists without a finding. Rows without any finding are `below_threshold` and
-fill the list up to N; each row has `why` (class, measure, value, median, normal range, k). The
-exit code still follows the findings and `--fail-on`, not the budget.
+`budget.overrides_sensitivity`). Each row has `why` (class, measure, value, median, normal range,
+k). The exit code still follows the findings and `--fail-on`, not the budget.
+
+**Budget ranking (revised).** Sort key per sample: `(highest severity, suspicion, ratio)`.
+- *Severity first* (ERROR > WARNING > INFO), so structural ERRORs (S001-S008) are always on top.
+- *suspicion* (0-1, `budget.rows[].suspicion`): each check's raw score is replaced by its
+  **percentile rank in this dataset**: over all scanned samples, with 0 for a sample the check did
+  not flag, the share of samples with a lower score, ties counting half. The sample's suspicion is
+  the maximum over its checks.
+- *ratio* = max over the sample's classes and measures of |z| / k (1.0 = exactly the threshold);
+  it orders the rows without a finding, which are `below_threshold` and fill the list up to N.
+- Not ranked: dataset-profile checks (G004, T003), the R000 notice and L001-L003 (duplicates are
+  dataset hygiene, not mask quality). L004 (duplicate pair whose masks disagree) is ranked.
+
+Why: raw scores are not on one scale. The old key put any absolute finding before any relative
+one and then compared raw numbers, so an INFO border contact with score 0.3 sat above a relative
+G003 finding with ratio 2.0 (ISIC development set, budget 30: rows 18-25 vs 26-30). A percentile
+rank makes every check speak the same language ("how unusual is this score for this check here")
+and rewards rarity: the top finding of any check gets the same suspicion (1 - 0.5/N), and a check
+that fires on many samples spreads its findings lower. Alternative considered: dividing each score
+by the check's threshold (|z|/k for relative checks). It is natural for relative checks but has no
+counterpart for rule-based checks (a hole share 3x the floor is not "3x as suspicious" as 3x the
+fragment cap), so it would bring back a hand-made exchange rate between checks.
 
 JSON additions: `dataset_normal` (k, k source, sensitivity, budget, reference, per measure and
 class: n, median, scaled MAD, normal range, percentiles), `config.provenance`, `budget`; absolute

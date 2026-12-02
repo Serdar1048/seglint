@@ -1,15 +1,21 @@
 """Review helpers: the "dataset normal" summary and the per-sample suspicion ranking (--budget).
 
-Suspicion of a sample (higher = look first), as a sort key `(absolute, severity, ratio, score)`:
+Ranking (most suspicious first), as a sort key `(severity, suspicion, ratio)`:
 
-* `absolute`: 1 when the sample has a finding of an absolute check (S*, T*, G001, the absolute
-  floors of G002/G003, L*), else 0 -- absolute findings come first;
-* `severity`: highest severity among those absolute findings;
-* `ratio`: max over the sample's classes and measures of |z| / k (only the extreme tail counts for
-  one-sided measures): 1.0 is exactly the threshold, so it exists for every sample, finding or not;
-* `score`: highest finding score, tie-break.
+* `severity`: the highest severity among the sample's ranked findings (ERROR > WARNING > INFO),
+  so structural ERRORs (S001-S008) always come first;
+* `suspicion` (0-1): the common suspicion score. Raw finding scores are not on one scale (a G004
+  score of 0.3 and a relative G003 score of 2.0 mean different things), so each check's score is
+  converted to its **percentile rank in this dataset**: among all scanned samples, with 0 for a
+  sample the check did not flag, the share of samples with a lower score (ties count half).
+  A sample's suspicion is the maximum over its checks. A finding of a check that fires on few
+  samples therefore ranks high, a finding of a check that fires on many ranks lower;
+* `ratio`: max over the sample's classes and measures of |z| / k (1.0 = exactly the threshold); it
+  exists for every sample and orders the below-threshold fill.
 
-A row is `below_threshold` when the sample has no finding at all.
+Not ranked: dataset-profile checks (G004, T003), the R000 notice, and the leakage checks
+L001-L003 (duplicates are dataset hygiene, not mask quality). L004 (duplicate pair whose masks
+disagree) is ranked. A row is `below_threshold` when the sample has no ranked finding.
 """
 
 from __future__ import annotations
@@ -78,39 +84,72 @@ def sample_ratios(result: PipelineResult, cfg, stats) -> dict[str, dict[str, Any
     return best
 
 
+NOT_RANKED_IDS = {"R000", "L001", "L002", "L003"}
+
+
+def _percentile_ranks(scores: list[float]) -> dict[float, float]:
+    """score -> share of scores below it (ties count half), over all scanned samples."""
+    n = len(scores)
+    ordered = sorted(scores)
+    out: dict[float, float] = {}
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and ordered[j + 1] == ordered[i]:
+            j += 1
+        out[ordered[i]] = (i + (j - i + 1) / 2) / n
+        i = j + 1
+    return out
+
+
+def suspicion_scores(sample_ids: list[str], issues: list[Issue]) -> dict[str, dict[str, float]]:
+    """sample id -> {check id: percentile rank of its score for that check in this dataset}."""
+    per_check: dict[str, dict[str, float]] = defaultdict(dict)
+    for i in issues:
+        cur = per_check[i.check_id].get(i.sample_id, 0.0)
+        per_check[i.check_id][i.sample_id] = max(cur, float(i.score))
+    out: dict[str, dict[str, float]] = defaultdict(dict)
+    for cid, by_sample in per_check.items():
+        # some findings carry ids that are not scanned samples (e.g. T002 split/class groups)
+        universe = list(dict.fromkeys([*sample_ids, *by_sample]))
+        ranks = _percentile_ranks([by_sample.get(s, 0.0) for s in universe])
+        for sid, sc in by_sample.items():
+            out[sid][cid] = ranks[sc]
+    return out
+
+
 def rank_samples(result: PipelineResult, cfg, stats) -> list[dict[str, Any]]:
     """Every sample as a review row, most suspicious first (see the module docstring)."""
+    skip = profile_check_ids() | NOT_RANKED_IDS
+    ranked = [i for i in result.issues if i.check_id not in skip]
     by_sample: dict[str, list[Issue]] = defaultdict(list)
-    skip = profile_check_ids()  # dataset facts, not mask quality: never ranked
-    for i in result.issues:
-        if i.check_id not in skip:
-            by_sample[i.sample_id].append(i)
+    for i in ranked:
+        by_sample[i.sample_id].append(i)
+    sample_ids = [s.id for s in result.samples]
+    pct = suspicion_scores(sample_ids, ranked)
     ratios = sample_ratios(result, cfg, stats)
     rows = []
     for s in result.samples:
         iss = by_sample.get(s.id, [])
-        abs_iss = [i for i in iss if not is_relative(i)]
         why = ratios.get(s.id)
         ratio = why["ratio"] if why else 0.0
-        top = max(iss, key=lambda i: (int(i.severity), i.score), default=None)
-        key = (
-            1 if abs_iss else 0,
-            max((int(i.severity) for i in abs_iss), default=-1),
-            ratio,
-            max((i.score for i in iss), default=0.0),
-        )
+        sev = max((int(i.severity) for i in iss), default=-1)
+        suspicion = max(pct.get(s.id, {}).values(), default=0.0)
+        top = max(iss, key=lambda i: (int(i.severity), pct[s.id][i.check_id]), default=None)
+        abs_iss = [i for i in iss if not is_relative(i)]
         rows.append(
             {
                 "sample_id": s.id,
                 "split": s.split,
                 "tier": "absolute" if abs_iss else ("relative" if iss else "below_threshold"),
                 "below_threshold": not iss,
-                "max_severity": Severity(max(int(i.severity) for i in iss)).name if iss else None,
+                "max_severity": Severity(sev).name if iss else None,
                 "checks": sorted({i.check_id for i in iss}),
+                "suspicion": round(suspicion, 4),
                 "ratio": round(ratio, 4),
                 "message": top.message if top else None,
                 "why": {k: v for k, v in why.items() if k != "ratio"} if why else None,
-                "_key": key,
+                "_key": (sev, suspicion, ratio),
             }
         )
     rows.sort(key=lambda r: (tuple(-x for x in r["_key"]), r["sample_id"]))

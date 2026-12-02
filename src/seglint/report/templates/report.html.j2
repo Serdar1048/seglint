@@ -95,11 +95,11 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
 {% if budget_view.overrides %}<br>--sensitivity {{ budget_view.overrides }} was ignored because --budget wins (the list has a fixed size).{% endif %}
 </p>
 <table>
-<tr><th>#</th><th>sample</th><th>status</th><th>z/k</th><th>why</th><th>panels</th></tr>
+<tr><th>#</th><th>sample</th><th>status</th><th title="percentile rank of the finding score within its check in this dataset (max over checks)">suspicion</th><th>z/k</th><th>why</th><th>panels</th></tr>
 {% for b in budget_view.rows %}
 <tr class="{% if b.row.below_threshold %}below{% endif %}"><td>{{ b.row.rank }}</td><td>{{ b.row.sample_id }}</td>
 <td>{% if b.row.below_threshold %}<span class="tag">below threshold</span>{% else %}{{ b.row.checks|join(", ") }} ({{ b.row.max_severity }}){% endif %}</td>
-<td>{{ '%.2f'|format(b.row.ratio) }}</td><td>{{ b.why or b.row.message or '' }}</td>
+<td>{{ '%.3f'|format(b.row.suspicion or 0) }}</td><td>{{ '%.2f'|format(b.row.ratio) }}</td><td>{{ b.why or b.row.message or '' }}</td>
 <td>{% if b.panels %}<a href="#{{ b.anchor }}">view</a>{% else %}omitted (size budget){% endif %}</td></tr>
 {% endfor %}
 </table>

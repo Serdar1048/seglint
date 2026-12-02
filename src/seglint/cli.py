@@ -394,7 +394,9 @@ RELATIVE_NOTE_IDS = {"R001", "R002", "R003", "R004", "G005"}
 
 def _print_budget(rows: list[dict], budget: int) -> None:
     n_below = sum(1 for r in rows if r["below_threshold"])
-    table = Table("#", "sample", "status", "z/k", "why", title=f"Review list (budget {budget})")
+    table = Table(
+        "#", "sample", "status", "suspicion", "z/k", "why", title=f"Review list (budget {budget})"
+    )
     for r in rows:
         why = r["why"]
         text = r["message"] or (
@@ -405,7 +407,10 @@ def _print_budget(rows: list[dict], budget: int) -> None:
             else ""
         )
         status = "below threshold" if r["below_threshold"] else ",".join(r["checks"])
-        table.add_row(str(r["rank"]), r["sample_id"], status, f"{r['ratio']:.2f}", text)
+        table.add_row(
+            str(r["rank"]), r["sample_id"], status, f"{r['suspicion']:.3f}", f"{r['ratio']:.2f}",
+            text,
+        )  # fmt: skip
     console.print(table)
     if n_below:
         console.print(
