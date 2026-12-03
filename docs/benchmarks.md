@@ -942,3 +942,6 @@ the same data:
   untouched mask covering 98.2% of the image (T006 INFO) moved from the absolute part into the 30
   budget rows; it is still listed.
 - **ISIC development set:** unchanged (30 rows, 0 absolute).
+
+**Version labels.** v0.1.1, v0.1.1b and v0.1.1c are internal development labels used while the
+benchmark was iterated; the first public release is 0.1.0 and includes all of them.
