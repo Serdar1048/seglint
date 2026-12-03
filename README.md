@@ -57,13 +57,19 @@ The header shows only the dataset's folder name unless `--report-full-path` is g
 
 ## What it finds, measured
 
-Final controlled perturbation benchmark, v0.1 defaults (seglint `ba5a682`). Base: 300 ISIC 2018
-Task 1 masks; in the primary "realistic" layout 30 of them are damaged on purpose and 270 are left
-untouched. AUROC = how well the ranking separates damaged from untouched masks (0.5 = chance);
-the interval is a 95% bootstrap interval. Details, all levels, the secondary layout and a partial
-check on Oxford-IIIT Pet: [docs/benchmarks.md](docs/benchmarks.md#final-perturbation-benchmark-results).
+Final controlled perturbation benchmark, **pre-registered**, v0.1 defaults (seglint `ba5a682`).
+Base: 300 ISIC 2018 Task 1 masks. In the primary "realistic" layout 30 of them are damaged on
+purpose and 270 are left untouched. AUROC = how well the ranking separates damaged from untouched
+masks (0.5 = chance); the interval is a 95% bootstrap interval. Details, all levels, the secondary
+layout and a partial check on Oxford-IIIT Pet:
+[docs/benchmarks.md](docs/benchmarks.md#final-perturbation-benchmark-results).
 
-| Damage (heaviest measured level) | Caught? | Lower 95% bound of AUROC | Main check |
+The v0.1.1 changes (budget, majority notice, R001 on a logit scale) were made after this test and
+re-measured on the same data ([post-hoc section](docs/benchmarks.md#post-hoc-changes-v011-not-part-of-the-pre-registered-test)).
+On ISIC every value below is **unchanged** in that re-run. The Pet shrink value is marked where it
+differs.
+
+| Damage (heaviest measured level) | Caught? | Lower 95% bound of AUROC (pre-registered) | Main check |
 |---|---|---|---|
 | empty mask | yes | 0.95 | T001 |
 | mask filling the image | yes | 0.94 | T006 |
@@ -73,7 +79,7 @@ check on Oxford-IIIT Pet: [docs/benchmarks.md](docs/benchmarks.md#final-perturba
 | mask moved by 1-1.5 lesion sizes | yes | 0.82-0.94 | R002 (relative) |
 | mask moved by half a lesion size | partly | 0.68 | R002 |
 | mask grown by 25-50% of its size | no on ISIC | 0.47-0.51 | T006 on a few |
-| mask shrunk by 25% of its size | no on ISIC (partly on Pet: 0.70) | 0.42 | - |
+| mask shrunk by 25% of its size | no on ISIC (partly on Pet: 0.70; 0.65 in the v0.1.1 re-run, post hoc) | 0.42 | - |
 
 Untouched ISIC masks in the same runs: 3-4% get a WARNING, 10-20% any finding (flag rates on real
 data with its own defects, not false-alarm rates). Pet: 0-1% WARNING, 3-9% any finding.
@@ -98,16 +104,27 @@ The old G004 (border contact) used to raise the flag rate of shifted and dilated
 13% -> 30% for the heaviest shift) but never their AUROC (0.44-0.55). The G005 roughness check is
 **off by default** because smooth roughening stays at chance (`--experimental` turns it on).
 
-The relative checks (R001-R004) assume that defects are a minority. In a test where half of
-the dataset was damaged, they shifted their notion of "normal": with 50% image-filling masks, 192
-untouched masks got an "area extreme" WARNING. Since v0.1.1 seglint warns when this may be
-happening: if one relative check flags more than 20% of the samples (`majority_warn_fraction`),
-the CLI, the JSON (`warnings`) and the top of the report say that the dataset's "normal" may be
-different or that a defect may be in the majority. This is a notice only: findings and the exit
-code do not change. It is not shown when the relative checks are skipped (fewer than 50 samples). Large heavy dilation or erosion is not caught on
-ISIC, because lesion sizes vary too much there for an area to be extreme. The `--budget` list ranks
-rare findings first, so a defect present in 10% of the masks fills only 63-73% of a 30-row list
-even when every case is flagged.
+**Relative checks assume that defects are a minority.** In the pre-registered test, half of a
+dataset was damaged (50% image-filling masks). The relative checks shifted their notion of
+"normal", and 192 untouched masks got an "area extreme" WARNING.
+- **Majority notice (v0.1.1, post hoc).** When one relative check flags more than 20% of the
+  samples (`majority_warn_fraction`), the CLI, the JSON (`warnings`) and the top of the report say
+  that this dataset's "normal" may be different or that a defect may be in the majority.
+  - It is a notice only: findings and exit code do not change.
+  - It is not shown when the relative checks are skipped (fewer than 50 samples).
+  - In the re-run it fired in 3 of 35 half-damaged runs, but not in the image-filling case that
+    motivated it: there the logit scale of R001 removed the over-flagging (untouched masks with a
+    WARNING: 65% -> 6%).
+- **Dilation and erosion.** Large heavy dilation or erosion is not caught on ISIC, because lesion
+  sizes vary too much there for an area to be extreme.
+- **Position (R002).** It is only informative when objects sit in a consistent place across the
+  dataset, as ISIC lesions do (centred). In datasets where the object can be anywhere (for
+  example satellite images) it says nothing.
+
+**`--budget` (v0.1.1, post hoc).** Absolute findings are never cut: the list is "all samples with
+absolute findings + the N most suspicious relative/geometric samples". Before v0.1.1, a defect
+present in 10% of the masks filled only 63-73% of a 30-row list. In the re-run every perturbed
+empty or image-filling mask is in the list, which grows to 69 rows on ISIC.
 
 Other limits: relative checks need enough samples (50 in total, 30 per class; otherwise they are
 skipped with a notice, or use calibrated reference statistics); a dataset made of many different
