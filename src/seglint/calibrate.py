@@ -54,7 +54,8 @@ NAMES = {
 GROUPS = {
     "area_frac": (
         "R001",
-        "the share of the image a class covers",
+        "the share of the image a class covers (judged on a logit scale, so the normal range "
+        "stays inside 0-100%)",
         ["area_frac"],
         "Raise it if your objects legitimately vary a lot in size; lower it to catch every size "
         "outlier.",

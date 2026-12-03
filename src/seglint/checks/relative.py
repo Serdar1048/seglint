@@ -155,7 +155,7 @@ class _Relative(BaseCheck):
 
 @register
 class R001(_Relative):
-    """Area fraction of a class is extreme relative to the dataset (log scale, both tails)."""
+    """Area fraction of a class is extreme relative to the dataset (logit scale, both tails)."""
 
     id = "R001"
     group = "area_frac"

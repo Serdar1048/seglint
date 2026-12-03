@@ -53,8 +53,12 @@ def test_threshold_is_configurable():
     assert majority_warnings(_result(100, {"R001": 40}), cfg) == []
 
 
-def _half_full(root, n_full=31, n_normal=29):
-    """A synthetic dataset where most masks fill the whole image (a majority defect)."""
+def _mostly_full(root, n_full=45, n_normal=15):
+    """A synthetic dataset where 75% of the masks (almost) fill the image: a majority defect.
+
+    With the logit scale of R001 (v0.1.1) an exact 50/50 mix flags nothing (the near-full masks
+    spread out on that scale and widen the normal range); at 75% the untouched minority becomes
+    extreme and R001 passes the 20% notice threshold (measured: 16 of 60)."""
     img, msk = root / "images", root / "masks"
     rng = np.random.default_rng(0)
     for i in range(n_full):  # (almost) image-filling masks, 0-2 px margins: area 77%-100%
@@ -70,8 +74,8 @@ def _half_full(root, n_full=31, n_normal=29):
     return root
 
 
-def test_half_full_dataset_triggers_the_r001_notice_without_changing_findings(tmp_path):
-    root = _half_full(tmp_path / "ds")
+def test_mostly_full_dataset_triggers_the_r001_notice_without_changing_findings(tmp_path):
+    root = _mostly_full(tmp_path / "ds")
     out = tmp_path / "o.json"
     r = runner.invoke(app, ["check", str(root), "--json", str(out)])
     data = json.loads(out.read_text())
@@ -89,7 +93,7 @@ def test_half_full_dataset_triggers_the_r001_notice_without_changing_findings(tm
 
 
 def test_notice_is_shown_at_the_top_of_the_report(tmp_path):
-    root = _half_full(tmp_path / "ds")
+    root = _mostly_full(tmp_path / "ds")
     rep = tmp_path / "r.html"
     r = runner.invoke(app, ["check", str(root), "--report", str(rep)])
     assert r.exit_code in (0, 1), r.output

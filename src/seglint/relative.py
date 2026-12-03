@@ -33,7 +33,7 @@ class MeasureSpec:
     name: str  # key in stats / Issue.data["measure"]
     group: str  # check family: area_frac | position | shape | object_count
     attr: str  # ClassFeatures attribute
-    transform: str  # "log" | "identity"
+    transform: str  # "identity" | "log" | "log1p" | "logit"
     side: str  # which tail is "extreme": "both" | "low" | "high"
     label: str  # human readable
     # optional (record, cfg) -> {class id: value}; replaces the ClassFeatures lookup (G002/G003)
@@ -71,7 +71,7 @@ def _speck_counts(r: SampleRecord, cfg) -> dict[int, float]:
 MEASURES: dict[str, MeasureSpec] = {
     m.name: m
     for m in (
-        MeasureSpec("area_frac", "area_frac", "area_frac", "log", "both", "area fraction"),
+        MeasureSpec("area_frac", "area_frac", "area_frac", "logit", "both", "area fraction"),
         MeasureSpec("centroid_x", "position", "cx", "identity", "both", "centroid x"),
         MeasureSpec("centroid_y", "position", "cy", "identity", "both", "centroid y"),
         MeasureSpec("solidity", "shape", "solidity", "identity", "low", "solidity"),
@@ -103,15 +103,28 @@ class RobustStats:
         return float(_fwd(np.array([self.median]), self.transform)[0])
 
 
+# logit: shares in [0, 1] are clipped to [LOGIT_EPS, 1 - LOGIT_EPS] before log(p / (1 - p)), so
+# 0 and 1 stay finite; the inverse maps any value back into (0, 1).
+LOGIT_EPS = 1e-4
+
+
 def _fwd(x: np.ndarray, transform: str) -> np.ndarray:
     if transform == "log1p":
         return np.log1p(np.maximum(x, 0.0))
+    if transform == "logit":
+        p = np.clip(x, LOGIT_EPS, 1.0 - LOGIT_EPS)
+        return np.log(p / (1.0 - p))
     return np.log(np.maximum(x, 1e-12)) if transform == "log" else x
 
 
 def _inv(t: float, transform: str) -> float:
     if transform == "log1p":
         return math.expm1(t)
+    if transform == "logit":  # numerically stable sigmoid
+        if t >= 0:
+            return 1.0 / (1.0 + math.exp(-t))
+        e = math.exp(t)
+        return e / (1.0 + e)
     return math.exp(t) if transform == "log" else t
 
 
@@ -122,7 +135,7 @@ def robust_stats(
     source: str = "class",
 ) -> RobustStats | None:
     """Median / scaled MAD / percentiles of `values`; None for an empty input. `transform` is
-    "identity", "log" or "log1p"."""
+    "identity", "log", "log1p" or "logit"."""
     x = np.asarray(values, dtype=np.float64)
     if x.size == 0:
         return None
@@ -156,7 +169,8 @@ def deviation(stats: RobustStats, value: float) -> float:
 
 def min_scale_for(cfg, spec: MeasureSpec) -> float:
     th = cfg.thresholds
-    log_like = spec.transform in ("log", "log1p")
+    # logit behaves like log for small shares, so it shares the log floor
+    log_like = spec.transform in ("log", "log1p", "logit")
     return th.relative_min_scale_log if log_like else th.relative_min_scale_unit
 
 

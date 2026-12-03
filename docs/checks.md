@@ -896,8 +896,10 @@ nothing). T001 (empty mask) is reused as is; T005 only fires for a non-zero shar
 ## Relative checks (R001-R004, dataset scope, pass 2)
 
 Method for every measure: the same measure over the dataset, per class, as median and scaled MAD
-(1.4826 x MAD). Area fraction, elongation and object count are log-transformed first (they are
-right-skewed and multiplicative). The normal range is `median +- k * scale` in the transformed
+(1.4826 x MAD). Elongation and object count are log-transformed first (they are right-skewed
+and multiplicative). Area fraction is **logit**-transformed since v0.1.1, log(p / (1 - p)) with p
+clipped to [1e-4, 1 - 1e-4] (`relative.LOGIT_EPS`). Before v0.1.1 it was log-transformed. Logit
+keeps the normal range inside 0-100% and uses the same scale floor as the log measures (0.2). The normal range is `median +- k * scale` in the transformed
 space, mapped back to the measure's unit; a finding is a value outside it on the measure's
 "extreme" side. Reusable code: `seglint/relative.py` (see "Statistics API" below).
 
@@ -946,8 +948,15 @@ G004 6.0%, G005 0.7% (both measured while they were still on by default; G004 is
 dataset-profile fact and G005 is experimental, both off by default), G001/G002/T001/T005/T006 0%.
 
 ### R001 - area fraction extreme for this dataset (INFO / WARNING)
-- Measures: class area / image area, log scale, both tails. Why it matters: an unusually tiny or
-  huge mask for this dataset often means a truncated annotation, a wrong class or a wrong crop.
+- Measures: class area / image area, logit scale since v0.1.1 (log before), both tails. Why it
+  matters: an unusually tiny or huge mask for this dataset often means a truncated annotation, a
+  wrong class or a wrong crop.
+- **v0.1.1 (post hoc, after the pre-registered final benchmark):** the scale changed from log to
+  logit, as measured in the review below. The upper limit of the normal range can no longer pass
+  100%, so the high side can fire. A side effect was measured on synthetic data: when about half the masks of a
+  dataset (almost) fill the image, the near-full masks spread out on the logit scale and widen the
+  normal range. R001 then flags nothing, where the log scale flagged the untouched half. At 75%
+  near-full masks R001 still flags the minority (16 of 60; `tests/test_majority.py`).
 - False alarms: datasets whose objects legitimately range over orders of magnitude. On the dev
   set (log scale 1.3, area fraction 0.7% to 77%) the normal range at k = 3.5 is wider than
   0.0004%-100%, so R001 flags nothing there at any k from 2.5 to 5. That is the honest answer:
