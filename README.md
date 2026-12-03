@@ -1,76 +1,106 @@
 # seglint
 
-An **image-independent health check for segmentation masks**. It looks only at the masks (and
-their files), never at the pixels of the images, and tells you which samples are *suspicious*:
+**A health check for segmentation masks that never needs a model or the images' content.**
 
-- **Absolute checks** (fixed rules): missing or unreadable files, size mismatches, empty,
-  near-empty or full-image masks, fragmented masks, speckles, small holes.
-- **Relative checks** (judged against the rest of *this* dataset): a mask whose area fraction,
-  position, shape or object count is extreme relative to this dataset's own median and spread
-  (`R001`-`R004`, relative tiers of `G002`/`G003`). A relative finding means "unusual for
-  this dataset", **not** "error": a rare but correct mask is exactly what it lists.
-- **Dataset profile** (information, not findings): how many masks touch the image border and
-  how image resolutions are spread (`G004`/`T003` as findings only with `--include-profile-checks`).
-- **Dataset hygiene** (secondary module): byte-identical and near-duplicate images, also across
-  splits, and duplicate pairs whose masks disagree (`L001`-`L004`).
+[![CI](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml/badge.svg)](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10 | 3.11 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](pyproject.toml)
+<!-- PyPI badge: add once the package is published on PyPI. -->
 
-> Status: pre-alpha, not on PyPI yet. Install from source.
+## What it is, and what it isn't
 
-## Quick start
+seglint looks at segmentation **masks** (and their files) before you train anything. It lists
+samples that are *suspicious*:
+
+- **Absolute problems:** a definite or near-certain defect, such as a missing, unreadable or
+  wrongly sized file, an empty mask, or a mask that is (almost) empty or fills (almost) the
+  whole image.
+- **Relative problems:** a mask that is extreme for *this* dataset in area, position, shape or
+  number of parts, or that has holes, specks or many fragments. Thresholds come from the
+  dataset itself (median and spread).
+- **Dataset hygiene:** byte-identical and near-duplicate images, also across train/val/test,
+  and duplicate pairs whose masks disagree.
+
+It does **not** compare a mask with its image. A mask that is shifted, slightly grown or shrunk,
+drawn as a coarse polygon, or belongs to another image looks like a normal mask on its own, and
+seglint does not find it. The benchmark below measures this (AUROC 0.42-0.50, i.e. chance). It
+is not a replacement for model-based label-error tools; it runs before them.
+
+## Install
 
 ```bash
-pip install -e .[dev]                      # from a clone of this repository
-seglint calibrate data/ -o seglint.toml    # optional: write thresholds + frozen statistics
-seglint check data/ --report report.html   # one offline HTML file
-seglint check data/ --sensitivity strict   # strict (k=2.5) | balanced (k=3.5, default) | relaxed (k=5.0)
-seglint check data/ --budget 30            # all absolute findings + the 30 most suspicious other samples
-seglint check data/ --explain-config       # every effective setting and where it comes from
+pip install git+https://github.com/Serdar1048/seglint
 ```
 
-Layouts and options: `--images DIR --masks DIR`, `--mask-suffix _segmentation`, `--binary`
-(0/255 masks), `--format coco --coco-json FILE`, `--workers N`, `--select/--ignore IDS`,
-`--fail-on error|warning|info` (exit code 1 when reached, 2 on usage errors). Config precedence:
-CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaults
-(see [docs/checks.md](docs/checks.md), "`seglint calibrate`, sensitivity, budget and config precedence").
+For development (from a clone):
 
-## Report
+```bash
+pip install -e ".[dev]"
+```
 
-`--report FILE` writes a single HTML file with inline CSS/JS (no network access needed):
+Python 3.10-3.12. For compressed COCO RLE masks, also install the optional `coco` extra
+(pycocotools).
 
-- a panel "What is normal in this dataset" (median and normal range per class and measure, the k or
-  budget used, and whether frozen calibration statistics were used instead of this dataset's);
-- one card per suspicious sample: image | mask | overlay, and a one-line "why flagged" sentence built
-  from the numbers (for example `area fraction 91.0%; dataset median 12.0%, normal range
-  3.0%-38.0%`);
-- near-duplicate pairs as one card per pair (image A | image B | mask A | mask B | mask difference);
-- filters by check, severity and split, text search, and a slider that hides relative findings
-  below a multiple of the threshold (it can only tighten: findings under the current threshold are
-  not in the file);
-- with `--budget N`, every absolute finding (never cut: S001-S008, T001, WARNING tier of
-  T005/T006) plus the N
-  most suspicious uncertain samples (relative checks and the heuristic fixed thresholds of
-  G001-G003), below-threshold rows marked, and counts of the absolute findings by kind;
-- `--review-checks G002,G003` adds a merged "samples to verify by hand" list (top 30 by
-  default, `--review-limit N` or `--review-all`); `--export-examples DIR` writes the same panels as
-  PNG; the config provenance (value and source) is in a collapsible section.
+## 30-second quickstart
 
-The header shows only the dataset's folder name unless `--report-full-path` is given.
+```bash
+seglint demo
+```
+
+This builds a small synthetic dataset with 10 planted defects (no download, no network). It then
+checks the dataset, writes an HTML report, and lists the planted defects next to what seglint
+reported. It takes about 2-3 s. Every planted defect is reported by its expected check. The report
+of this demo is [docs/sample_report.html](docs/sample_report.html):
+
+![The seglint report for the demo dataset](docs/img/sample_report.png)
+
+On your own data (`data/{train,val}/{images,masks}`, or `--images DIR --masks DIR`):
+
+```bash
+seglint check data/ --report report.html     # one offline HTML file
+seglint check data/ --budget 30              # all absolute findings + the 30 most suspicious others
+seglint check data/ --sensitivity strict     # strict (k=2.5) | balanced (k=3.5, default) | relaxed (k=5.0)
+seglint calibrate data/ -o seglint.toml      # write thresholds + frozen statistics, with comments
+seglint check data/ --explain-config         # every effective setting and where it comes from
+```
+
+Other inputs: `--mask-suffix _segmentation`, `--binary` (0/255 masks), `--format coco
+--coco-json FILE`, `--workers N`, `--select/--ignore IDS`. Exit code: 1 when a finding reaches
+`--fail-on` (default `error`), 2 on usage or input errors, 0 otherwise.
+
+## What it checks
+
+Full catalogue with measurements: [docs/checks.md](docs/checks.md).
+
+**Budget class:** absolute findings are never cut by `--budget`. Uncertain findings are limited
+by it.
+
+| Checks | What they find | Budget class | Evidence |
+|---|---|---|---|
+| S001-S008 | missing mask or image, size mismatch, unreadable file, unknown class value, unexpected mask mode, EXIF orientation, lossy mask format | absolute | synthetic tests |
+| T001 | empty mask | absolute | measured |
+| T005 / T006 | near-empty mask / mask filling the image | absolute for WARNING (< 0.01% / >= 99%), uncertain for INFO | T006 measured; T005 not directly |
+| T002, T004 | class missing or rare in a split; class mix drift between splits | per split | synthetic tests |
+| G001, G002, G003 | too many fragments, specks, small holes (fixed, heuristic thresholds) | uncertain | measured |
+| R001-R004 | area, position, shape, object count extreme for this dataset | uncertain | R002 measured (relocation); R001 weak on ISIC |
+| L001-L004 | identical or near-duplicate images (also across splits), duplicates with different masks | hygiene | synthetic tests |
+| G004, T003 | border contact, image-size spread | dataset profile (information only) | no ranking value measured |
+| G005 | jagged boundary | off by default (`--experimental`) | chance level |
+
+The image-mask alignment check (M001) is out of scope for v0.1 and not implemented.
 
 ## What it finds, measured
 
-Final controlled perturbation benchmark, **pre-registered**, v0.1 defaults (seglint `ba5a682`).
-Base: 300 ISIC 2018 Task 1 masks. In the primary "realistic" layout 30 of them are damaged on
-purpose and 270 are left untouched. AUROC = how well the ranking separates damaged from untouched
-masks (0.5 = chance); the interval is a 95% bootstrap interval. Details, all levels, the secondary
-layout and a partial check on Oxford-IIIT Pet:
-[docs/benchmarks.md](docs/benchmarks.md#final-perturbation-benchmark-results).
+From a **pre-registered** controlled perturbation benchmark (design and expectations committed
+before the run; seglint `ba5a682`, v0.1 defaults).
+- **Data:** 300 ISIC 2018 Task 1 masks. In the primary "realistic" layout, 30 are damaged on
+  purpose and 270 are untouched.
+- **AUROC:** how well the ranking separates damaged from untouched masks (0.5 = chance); the
+  95% bootstrap lower bound is shown.
+- **Details:** all levels, a 50%-damaged layout and a partial check on Oxford-IIIT Pet are in
+  [docs/benchmarks.md](docs/benchmarks.md#final-perturbation-benchmark-results).
 
-The v0.1.1 changes (budget, majority notice, R001 on a logit scale) were made after this test and
-re-measured on the same data ([post-hoc section](docs/benchmarks.md#post-hoc-changes-v011-not-part-of-the-pre-registered-test)).
-On ISIC every value below is **unchanged** in that re-run. The Pet shrink value is marked where it
-differs.
-
-| Damage (heaviest measured level) | Caught? | Lower 95% bound of AUROC (pre-registered) | Main check |
+| Damage (heaviest measured level) | Caught? | Lower 95% bound of AUROC | Main check |
 |---|---|---|---|
 | empty mask | yes | 0.95 | T001 |
 | mask filling the image | yes | 0.94 | T006 |
@@ -80,85 +110,97 @@ differs.
 | mask moved by 1-1.5 lesion sizes | yes | 0.82-0.94 | R002 (relative) |
 | mask moved by half a lesion size | partly | 0.68 | R002 |
 | mask grown by 25-50% of its size | no on ISIC | 0.47-0.51 | T006 on a few |
-| mask shrunk by 25% of its size | no on ISIC (partly on Pet: 0.70; 0.65 in the v0.1.1 re-run, post hoc) | 0.42 | - |
+| mask shrunk by 25% of its size | no on ISIC (partly on Pet: 0.70, 0.65 after v0.1.1) | 0.42 | - |
+| shift, grow/shrink by 2-10%, coarse polygon, another image's mask, smooth roughening | no (by design) | upper bounds <= 0.58, AUROC 0.42-0.50 | - |
 
-Untouched ISIC masks in the same runs: 3-4% get a WARNING, 10-20% any finding (flag rates on real
-data with its own defects, not false-alarm rates). Pet: 0-1% WARNING, 3-9% any finding.
+- **Untouched masks** in the same runs: 3-4% get a WARNING and 10-20% any finding on ISIC, 0-1%
+  and 3-9% on Pet. These are flag rates on real data with its own defects, not false-alarm rates.
+- **Post-hoc changes (v0.1.1, v0.1.1b, v0.1.1c).** These were made after the test: the budget
+  rule, a majority notice, R001 on a logit scale, and the budget classes. They were re-measured
+  on the same data and are labelled as outside the pre-registered test in
+  [docs/benchmarks.md](docs/benchmarks.md#post-hoc-changes-v011-not-part-of-the-pre-registered-test).
+  On ISIC every AUROC above is unchanged.
+  - With `--budget 30`, every perturbed empty or image-filling mask is in the list (v0.1: 73% /
+    63%).
+  - The list stays 30-32 rows for the other kinds.
 
-## Known limits (by design)
+### Known limits
 
-seglint never compares a mask with its image. Errors that make a mask wrong **only in relation to
-the image** are therefore out of scope for v0.1 (the image-mask alignment check M001 is not
-implemented):
+- **Errors visible only against the image are out of scope.** This covers shift, mild
+  dilation/erosion, coarse polygons, wrong masks and smooth roughening. An earlier blind test (60
+  masks, one reviewer, older defaults) found no evidence that the flags separate masks a person
+  judged problematic (27% vs 20%, intervals overlap).
+- **Evidence is limited.**
+  - One base dataset (ISIC 2018 Task 1) and a partial check on Oxford-IIIT Pet (binary pet
+    masks).
+  - No test with an independent labeller has been done.
+  - Most fixed thresholds were chosen on ISIC.
+- **Relative checks assume defects are a minority.**
+  - They also need 50 samples (30 per class; otherwise they are skipped with a notice).
+  - A dataset of very varied objects makes "normal" wide and these checks quiet. For example, on
+    ISIC R001 flags no area as extreme.
+  - As an extra safeguard, seglint prints a notice when one relative check flags more than 20% of
+    the samples. Findings and exit code are unchanged.
+- **Position (R002)** is only informative when objects sit in a consistent place across the
+  dataset (ISIC lesions are centred). For objects that can be anywhere, such as satellite
+  images, it says nothing.
+- **Leakage search** misses copies cropped by 2% per side or more, and transforms beyond the 8
+  flips and rotations.
+- **G001-G003 findings can be cut by `--budget`.** Their thresholds are heuristic, so the budget
+  limits them. They are still reported as WARNING findings.
 
-- a **shift** of an otherwise correct mask,
-- a **dilated** or **eroded** mask (2-10% of its size),
-- a **coarse polygon** that covers much more than the object,
-- a **wrong mask** (a mask belonging to another image),
-- a **smoothly roughened** boundary.
+## Configuration
 
-Measured in the final benchmark (v0.1 defaults, ISIC realistic): every one of these sits at
-chance, AUROC 0.42-0.50 with upper bounds of 0.58 or less. The earlier blind test (60 masks, one
-reviewer, older defaults) found no evidence that the flags separate masks a person judged
-problematic (27% vs 20%; [Blind test](docs/benchmarks.md#blind-test-kör-test-on-isic-2018-task-1)).
-The old G004 (border contact) used to raise the flag rate of shifted and dilated masks (for example
-13% -> 30% for the heaviest shift) but never their AUROC (0.44-0.55). The G005 roughness check is
-**off by default** because smooth roughening stays at chance (`--experimental` turns it on).
+- `seglint calibrate data/ -o seglint.toml` writes the dataset's statistics and proposed
+  thresholds, each with a plain-English comment.
+  - With that file, `seglint check --config seglint.toml` judges new data against the frozen
+    statistics.
+  - Text above the generated marker is yours and survives a re-run.
+- Precedence: command-line flags > your keys in `seglint.toml` > values written by `calibrate` >
+  built-in defaults.
+- `seglint check ... --explain-config` prints every effective value with its source.
+- A `[tool.seglint]` table in `pyproject.toml` works as well. Details:
+  [docs/checks.md](docs/checks.md) ("`seglint calibrate`, sensitivity, budget and config
+  precedence").
 
-**Relative checks assume that defects are a minority.** In the pre-registered test, half of a
-dataset was damaged (50% image-filling masks). The relative checks shifted their notion of
-"normal", and 192 untouched masks got an "area extreme" WARNING.
-- **Majority notice (v0.1.1, post hoc), an extra safeguard, not a detection feature.** When one
-  relative check flags more than 20% of the samples (`majority_warn_fraction`), the CLI, the JSON
-  (`warnings`) and the top of the report say that this dataset's "normal" may be different or
-  that a defect may be in the majority.
-  - It is a notice only: findings and exit code do not change.
-  - It is not shown when the relative checks are skipped (fewer than 50 samples).
-  - In the re-run it fired in 3 of 35 half-damaged runs, but not in the image-filling case that
-    motivated it: there the logit scale of R001 removed the over-flagging (untouched masks with a
-    WARNING: 65% -> 6%).
-- **Dilation and erosion.** Large heavy dilation or erosion is not caught on ISIC, because lesion
-  sizes vary too much there for an area to be extreme.
-- **Position (R002).** It is only informative when objects sit in a consistent place across the
-  dataset, as ISIC lesions do (centred). In datasets where the object can be anywhere (for
-  example satellite images) it says nothing.
+## Python API
 
-**`--budget` (v0.1.1 / v0.1.1b, post hoc).** The list is "all samples with absolute findings +
-the N most suspicious uncertain samples".
-- **Absolute** means a definite or near-certain defect, never cut: S001-S008, T001 (empty), and
-  the WARNING tier of T005 (near-empty) and T006 (fills the image).
-- **Uncertain** covers the relative checks and also G001-G003, whose thresholds are fixed but
-  heuristic (v0.1.1b). The budget limits these. Their severity and the exit code are unchanged.
-- Before v0.1.1, a defect present in 10% of the masks filled only 63-73% of a 30-row list. In
-  the v0.1.1b re-run (post hoc, same data) every perturbed empty or image-filling mask is in the
-  list (ISIC: 61 rows, 31 absolute + 30). For the other kinds the list stays at 30-32 rows (v0.1.1
-  had up to 69). Numbers in
-  [docs/benchmarks.md](docs/benchmarks.md#post-hoc-changes-v011b-not-part-of-the-pre-registered-test).
+```python
+import seglint
 
-Other limits: relative checks need enough samples (50 in total, 30 per class; otherwise they are
-skipped with a notice, or use calibrated reference statistics); a dataset made of many different
-kinds of objects makes "normal" wide and the relative checks quiet; absolute thresholds are fixed
-and provisional. Every number in this repository is a flag rate on the stated data, not proof of
-an error. Full catalog with per-check measurements: [docs/checks.md](docs/checks.md).
+result = seglint.check("data/", budget=30)
+print(result.summary["by_check"], result.failed)
+result.write_report("report.html")
 
-## Development
-
-```bash
-pip install -e .[dev]
-seglint version
-ruff check . && ruff format --check .
-pytest                      # fast: skips tests marked slow
-pytest --runslow --cov      # everything, as CI runs it (coverage gate 80%)
+seglint.calibrate("data/").write_toml("seglint.toml")
 ```
 
-The default `pytest` run is fast: slow accuracy and integration tests (synthetic datasets with
-injected errors, parallel workers, end-to-end report runs) are marked `slow` and skipped. They run
-with `--runslow` and always in CI, on ubuntu and windows with Python 3.10, 3.11 and 3.12.
+The CLI is built on this API: the same options, defaults and findings. Reference:
+[docs/api.md](docs/api.md).
 
 ## Related work
 
-See [docs/related-work.md](docs/related-work.md).
+Model-based tools such as cleanlab find label errors from a trained model's predictions. They can
+catch errors that need the image, which seglint cannot, but they need a model first. seglint is
+complementary: it runs before training, without a model, and focuses on mask files and mask
+geometry. Dataset frameworks such as Datumaro validate class statistics. Tools such as FiftyOne
+Brain and fastdup find duplicate images, partly with embeddings. In our survey we found no
+general, pip-installable, model-free linter focused on segmentation masks; that statement is
+limited to the search described in [docs/related-work.md](docs/related-work.md).
+
+## Contributing
+
+```bash
+pip install -e ".[dev]"
+ruff check . && ruff format --check .
+pytest                       # fast: skips tests marked slow
+pytest --runslow --cov       # everything, as CI runs it (coverage gate 80%)
+python scripts/make_sample_report.py   # after a change to the checks or the report
+```
+
+Use Conventional Commits. CI runs on ubuntu and windows with Python 3.10, 3.11 and 3.12. Every
+number in the README and the docs must come from a measurement in the repository.
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE).
