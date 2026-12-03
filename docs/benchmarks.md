@@ -406,3 +406,267 @@ documented there, not from running anything):
 
 Pet: the same expectations for the eight kinds, except that dilate_heavy and erode_heavy may be
 caught more often if Pet's area distribution is narrower than ISIC's (not known before the run).
+
+## Final perturbation benchmark: results
+
+Measured after the pre-registration above (commit `da9a976`), with the perturbation kinds fixed in
+`0bc8671`. Every run used seglint at commit `ba5a682` with a clean `src/` (recorded in each run's
+`run_meta.json`). Example of the commands used for one realistic dataset:
+
+```
+seglint calibrate --images <DATASET>/images --masks <DATASET>/masks --mask-suffix _segmentation --binary --workers 5 -o <RUN>/holes_heavy.toml --force
+seglint check --images <DATASET>/images --masks <DATASET>/masks --mask-suffix _segmentation --binary --workers 5 --ignore L --budget 30 --json <RUN>/holes_heavy.json --quiet --config <RUN>/holes_heavy.toml
+```
+
+- **Same perturbations as before.** The masks of the 25 existing variants are identical to the
+  earlier build (same 300 samples, same realistic 30).
+- **Overlaps:** 4 of the 300 samples were in the blind test, 0 in the development set.
+- **Invalid masks:** Perturbed masks that became empty are "invalid": `erode_heavy_50` 299 of 300
+  (all 30 of the realistic subset, so that variant could not be measured in the primary layout),
+  `relocate_far` 143 (13 of the realistic 30), the existing `relocate_heavy` 28 (3), `erode_heavy_25`
+  11 (0).
+- **Naming:** `dilate_heavy` / `erode_heavy` (no number) are the heavy levels (10% of L) of the
+  existing kinds; `dilate_heavy_25` / `_50` and `erode_heavy_25` / `_50` are the new kinds.
+- **Score used:** AUROC and P@30 use the ranking score of `--budget`: severity first, then the
+  per-check percentile suspicion.
+
+![AUROC per variant, ISIC realistic mix](img/final_auroc_isic_realistic.png)
+
+### Headline
+
+1. **Expectations held for 32 of the 34 measurable ISIC variants in the primary (realistic)
+   layout.**
+   - The two misses were better than expected: `specks_light` (expected partly, AUROC 0.94
+     [0.91, 0.96]) and `relocate_heavy` (expected partly, 0.89 [0.82, 0.95]).
+   - Every in-scope kind with a clear mask-level signature is caught: empty, full, holes, specks,
+     fragment, `relocate_heavy`, `relocate_far`. AUROC lower bounds are 0.82-0.96.
+   - Every out-of-scope kind sits at chance: shift, dilate/erode 2-10%, simplify, smooth
+     `rough_boundary`, `wrong_mask`. AUROC 0.42-0.50, upper bounds <= 0.58.
+2. **Heavy dilation and erosion are not caught on ISIC**, as pre-registered.
+   - `dilate_heavy_25` 0.55, `dilate_heavy_50` 0.61 [0.51, 0.72]: the few hits are T006 on lesions
+     that grow over 95% of the image.
+   - `erode_heavy_25` 0.48.
+   - ISIC lesion sizes vary too much for R001 to call an area extreme.
+3. **The relative checks carry all of the relocation signal** (ablation). With R001-R004 off,
+   AUROC falls to chance:
+   - `relocate_heavy`: 0.89 -> 0.50.
+   - `relocate_far`: 0.96 -> 0.50.
+   - `relocate_medium`: 0.77 -> 0.47.
+
+   Empty, full and heavy dilation are unchanged, because absolute checks (T001, T006) catch them.
+
+**Unexpected results** (measured; the explanations are readings of the data, labelled as such):
+- **P@30 is far below 100% even when every perturbed mask is caught.** `empty` has 30 of 30
+  WARNINGs (T001) but P@30 = 73%; `full` has 30 of 30 (T006) but P@30 = 63%. Reading: the budget
+  ranks by each check's percentile in this dataset, and a check that fires on 30 of 300 samples
+  gets a lower percentile (about 0.95) than a WARNING of a rarer check on an original mask (G003
+  floor WARNINGs on 8 originals). This is how the ranking was designed (rarity first), but it means
+  a widespread defect does not fill the review list by itself.
+- **The paired layout (50% perturbed) breaks the dataset-relative checks**, measured:
+  - In `full`, 300 of 600 masks cover the image, so the dataset median area becomes 99.1%. 192
+    untouched originals then get an R001 WARNING ("area 20.6% ... median 99.1%"). AUROC 0.35, P@30
+    0%, originals WARNING+ up to 65%.
+  - In `fragment_light`, half the masks have about 6 parts, so R004 stops firing: WARNING+ 16%
+    (paired) vs 90% (realistic).
+
+  The relative checks assume that defects are a minority. This is a property of the method, not a
+  bug, and it is why realistic is the primary layout.
+- **Pet `erode_heavy_25` is partly caught** (AUROC 0.81 [0.70, 0.91], expected: not caught). Pet's
+  pet-area distribution is narrower than ISIC's lesion sizes, so R001 can flag a mask that shrank
+  4x (R001 is the top check in 8 of 13 caught). This matches the pre-registered note that Pet may
+  behave differently here.
+- **Pet `specks_light`:** AUROC 0.96, but 0% WARNING. All hits are R004 INFO (4 objects against a
+  median of 1).
+
+### Rates on untouched masks (not false-alarm rates)
+
+- ISIC realistic runs, 270 untouched originals: WARNING+ 3-4%, any finding 10-20% (range over the
+  35 runs).
+- Pet: WARNING+ 0-1%, any finding 3-9%.
+- Old defaults on ISIC: any finding 18-26%; G004 and T003 add flags without adding ranking value.
+
+### Old defaults vs v0.1 defaults (claim: "the old shift/relocate detections came from G004")
+
+With G004/T003/G005 on, the "any finding" rate of shift and dilate roughly triples (shift_heavy 13%
+-> 30%, dilate_heavy 7% -> 33%; G004 is the top check in 5-8 of the caught). AUROC stays at chance
+either way (0.44-0.55). The claim holds for the flag rate. These flags never separated perturbed
+from original masks. Relocate is caught equally well with and without G004 (heavy 0.89 vs 0.88);
+under v0.1 defaults R002 does it.
+
+### Tables
+
+#### ISIC, realistic mix (primary): expectation vs result
+
+| Kind | Scope | Perturbed (invalid) | WARNING+ | Any finding | AUROC [95% CI] | Verdict | Pre-registered | Held | P@30 | Top check (caught) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| shift_light | out | 30 (0) | 3% | 10% | 0.45 [0.40, 0.52] | does not catch | does not catch | yes | 3% | R002 1, G003 1, G002 1 |
+| shift_medium | out | 30 (0) | 0% | 7% | 0.44 [0.39, 0.49] | does not catch | does not catch | yes | 3% | G003 2 |
+| shift_heavy | out | 30 (0) | 3% | 13% | 0.47 [0.42, 0.55] | does not catch | does not catch | yes | 10% | R002 2, G003 1, G002 1 |
+| dilate_light | out | 30 (0) | 0% | 10% | 0.45 [0.40, 0.51] | does not catch | does not catch | yes | 3% | R002 1, G003 1, T006 1 |
+| dilate_medium | out | 30 (0) | 3% | 7% | 0.44 [0.39, 0.50] | does not catch | does not catch | yes | 3% | R002 1, T006 1 |
+| dilate_heavy | out | 30 (0) | 3% | 7% | 0.44 [0.39, 0.50] | does not catch | does not catch | yes | 3% | R002 1, T006 1 |
+| erode_light | out | 30 (0) | 3% | 10% | 0.46 [0.40, 0.52] | does not catch | does not catch | yes | 7% | R002 1, G002 1, R003 1 |
+| erode_medium | out | 30 (0) | 0% | 7% | 0.44 [0.39, 0.50] | does not catch | does not catch | yes | 3% | R002 1, R003 1 |
+| erode_heavy | out | 30 (0) | 0% | 7% | 0.44 [0.40, 0.50] | does not catch | does not catch | yes | 7% | R002 1, R003 1 |
+| simplify_light | out | 30 (0) | 0% | 7% | 0.44 [0.39, 0.50] | does not catch | does not catch | yes | 3% | R002 1, T006 1 |
+| simplify_medium | out | 30 (0) | 0% | 7% | 0.44 [0.39, 0.49] | does not catch | does not catch | yes | 3% | R002 1, T006 1 |
+| simplify_heavy | out | 30 (0) | 0% | 3% | 0.42 [0.39, 0.47] | does not catch | does not catch | yes | 3% | R002 1 |
+| relocate_light | borderline | 30 (0) | 0% | 30% | 0.56 [0.47, 0.65] | does not catch | does not catch | yes | 13% | R002 7, G003 2 |
+| relocate_medium | borderline | 30 (0) | 10% | 70% | 0.77 [0.68, 0.86] | partly | partly | yes | 40% | R002 20, G002 1 |
+| relocate_heavy | in | 27 (3) | 63% | 89% | 0.89 [0.82, 0.95] | catches | partly | **NO** | 57% | R002 22, G003 1, R003 1 |
+| holes_light | in | 30 (0) | 73% | 90% | 0.91 [0.84, 0.96] | catches | catches | yes | 73% | G003 27 |
+| holes_medium | in | 30 (0) | 87% | 90% | 0.93 [0.87, 0.99] | catches | catches | yes | 83% | G003 27 |
+| holes_heavy | in | 30 (0) | 97% | 97% | 0.98 [0.94, 1.00] | catches | catches | yes | 87% | G003 29 |
+| specks_light | in | 30 (0) | 40% | 100% | 0.94 [0.91, 0.96] | catches | partly | **NO** | 43% | R004 17, G002 12, T006 1 |
+| specks_medium | in | 30 (0) | 97% | 100% | 0.98 [0.96, 0.99] | catches | catches | yes | 73% | G001 13, G002 11, R004 5 |
+| specks_heavy | in | 30 (0) | 97% | 100% | 0.97 [0.96, 0.99] | catches | catches | yes | 73% | G001 16, G002 10, R004 3 |
+| rough_boundary_light | out | 30 (0) | 7% | 13% | 0.48 [0.41, 0.55] | does not catch | does not catch | yes | 10% | G002 2, R002 1, T006 1 |
+| rough_boundary_medium | out | 30 (0) | 3% | 10% | 0.46 [0.41, 0.52] | does not catch | does not catch | yes | 7% | G002 2, R002 1 |
+| rough_boundary_heavy | out | 30 (0) | 3% | 13% | 0.47 [0.41, 0.55] | does not catch | does not catch | yes | 7% | R002 1, G003 1, G002 1 |
+| wrong_mask | out | 30 (0) | 7% | 17% | 0.50 [0.43, 0.58] | does not catch | does not catch | yes | 10% | G002 3, R002 2 |
+| empty | in | 30 (0) | 100% | 100% | 0.97 [0.95, 0.99] | catches | catches | yes | 73% | T001 30 |
+| full | in | 30 (0) | 100% | 100% | 0.96 [0.94, 0.98] | catches | catches | yes | 63% | T006 30 |
+| fragment_light | in | 30 (0) | 90% | 100% | 0.96 [0.94, 0.98] | catches | catches | yes | 73% | R004 25, G002 5 |
+| fragment_medium | in | 30 (0) | 100% | 100% | 0.98 [0.96, 0.99] | catches | catches | yes | 73% | G001 12, G002 12, R004 6 |
+| fragment_heavy | in | 30 (0) | 100% | 100% | 0.97 [0.96, 0.99] | catches | catches | yes | 73% | R004 17, G002 13 |
+| dilate_heavy_25 | in | 30 (0) | 10% | 27% | 0.55 [0.47, 0.65] | does not catch | does not catch / partly | yes | 23% | T006 7, R002 1 |
+| dilate_heavy_50 | in | 30 (0) | 33% | 37% | 0.61 [0.51, 0.72] | does not catch | does not catch / partly | yes | 33% | T006 10, R002 1 |
+| erode_heavy_25 | in | 30 (0) | 3% | 13% | 0.48 [0.42, 0.55] | does not catch | does not catch | yes | 13% | R003 3, R002 1 |
+| erode_heavy_50 | in | 0 (30) | - | - | n/a | n/a | partly | n/a (all perturbed masks invalid) | 0% | - |
+| relocate_far | in | 17 (13) | 82% | 100% | 0.96 [0.94, 0.98] | catches | catches / partly | yes | 47% | R002 17 |
+
+Untouched originals in these runs (n = 270): WARNING+ 3%-4%, any finding 10%-20% (range over the 35 runs; flag rates on ISIC, not false-alarm rates).
+
+#### Ablation: relative checks R001-R004 off (`--ignore L,R`), ISIC realistic
+
+| Kind | WARNING+ default -> R off | Any default -> R off | AUROC default -> R off |
+|---|---|---|---|
+| relocate_light | 0% -> 0% | 30% -> 7% | 0.56 [0.47, 0.65] -> 0.47 [0.43, 0.52] |
+| relocate_medium | 10% -> 3% | 70% -> 7% | 0.77 [0.68, 0.86] -> 0.47 [0.43, 0.53] |
+| relocate_heavy | 63% -> 4% | 89% -> 11% | 0.89 [0.82, 0.95] -> 0.50 [0.44, 0.57] |
+| empty | 100% -> 100% | 100% -> 100% | 0.97 [0.95, 0.99] -> 0.97 [0.95, 0.99] |
+| full | 100% -> 100% | 100% -> 100% | 0.96 [0.94, 0.98] -> 0.97 [0.95, 0.99] |
+| dilate_heavy_25 | 10% -> 10% | 27% -> 23% | 0.55 [0.47, 0.65] -> 0.56 [0.49, 0.65] |
+| dilate_heavy_50 | 33% -> 33% | 37% -> 33% | 0.61 [0.51, 0.72] -> 0.62 [0.53, 0.71] |
+| erode_heavy_25 | 3% -> 0% | 13% -> 0% | 0.48 [0.42, 0.55] -> 0.44 [0.42, 0.46] |
+| erode_heavy_50 | - -> - | - -> - | n/a -> n/a |
+| relocate_far | 82% -> 0% | 100% -> 12% | 0.96 [0.94, 0.98] -> 0.50 [0.43, 0.59] |
+
+#### Old defaults (G004, T003, G005 on) vs v0.1 defaults, ISIC realistic, existing kinds
+
+| Kind | Any finding v0.1 -> old | AUROC v0.1 -> old | G004 among caught (old) |
+|---|---|---|---|
+| shift_light | 10% -> 17% | 0.45 [0.40, 0.52] -> 0.45 [0.38, 0.53] | 2 |
+| shift_medium | 7% -> 27% | 0.44 [0.39, 0.49] -> 0.51 [0.43, 0.60] | 6 |
+| shift_heavy | 13% -> 30% | 0.47 [0.42, 0.55] -> 0.53 [0.45, 0.63] | 5 |
+| dilate_light | 10% -> 27% | 0.45 [0.40, 0.51] -> 0.51 [0.43, 0.60] | 7 |
+| dilate_medium | 7% -> 30% | 0.44 [0.39, 0.50] -> 0.53 [0.44, 0.63] | 7 |
+| dilate_heavy | 7% -> 33% | 0.44 [0.39, 0.50] -> 0.55 [0.47, 0.65] | 8 |
+| erode_light | 10% -> 17% | 0.46 [0.40, 0.52] -> 0.46 [0.38, 0.53] | 2 |
+| erode_medium | 7% -> 10% | 0.44 [0.39, 0.50] -> 0.42 [0.36, 0.49] | 1 |
+| erode_heavy | 7% -> 10% | 0.44 [0.40, 0.50] -> 0.42 [0.37, 0.49] | 1 |
+| simplify_light | 7% -> 17% | 0.44 [0.39, 0.50] -> 0.45 [0.38, 0.52] | 3 |
+| simplify_medium | 7% -> 17% | 0.44 [0.39, 0.49] -> 0.44 [0.38, 0.51] | 3 |
+| simplify_heavy | 3% -> 13% | 0.42 [0.39, 0.47] -> 0.43 [0.38, 0.49] | 3 |
+| relocate_light | 30% -> 43% | 0.56 [0.47, 0.65] -> 0.60 [0.51, 0.71] | 8 |
+| relocate_medium | 70% -> 70% | 0.77 [0.68, 0.86] -> 0.76 [0.66, 0.85] | 5 |
+| relocate_heavy | 89% -> 89% | 0.89 [0.82, 0.95] -> 0.88 [0.81, 0.94] | 0 |
+| holes_light | 90% -> 93% | 0.91 [0.84, 0.96] -> 0.91 [0.85, 0.96] | 2 |
+| holes_medium | 90% -> 93% | 0.93 [0.87, 0.99] -> 0.94 [0.88, 0.99] | 1 |
+| holes_heavy | 97% -> 100% | 0.98 [0.94, 1.00] -> 0.99 [0.97, 1.00] | 1 |
+| specks_light | 100% -> 100% | 0.94 [0.91, 0.96] -> 0.93 [0.90, 0.95] | 0 |
+| specks_medium | 100% -> 100% | 0.98 [0.96, 0.99] -> 0.97 [0.95, 0.99] | 0 |
+| specks_heavy | 100% -> 100% | 0.97 [0.96, 0.99] -> 0.97 [0.95, 0.99] | 0 |
+| rough_boundary_light | 13% -> 20% | 0.48 [0.41, 0.55] -> 0.48 [0.40, 0.56] | 2 |
+| rough_boundary_medium | 10% -> 30% | 0.46 [0.41, 0.52] -> 0.52 [0.43, 0.60] | 6 |
+| rough_boundary_heavy | 13% -> 30% | 0.47 [0.41, 0.55] -> 0.51 [0.44, 0.60] | 5 |
+| wrong_mask | 17% -> 20% | 0.50 [0.43, 0.58] -> 0.48 [0.40, 0.57] | 1 |
+
+Originals with any finding under the old defaults: 18%-26% (v0.1 defaults: see above).
+
+#### ISIC, paired layout (secondary, 50% perturbed)
+
+| Kind | WARNING+ | Any | AUROC [95% CI] | Verdict | Held | P@30 | Originals WARNING+ |
+|---|---|---|---|---|---|---|---|
+| shift_light | 4% | 17% | 0.49 [0.46, 0.52] | does not catch | yes | 57% | 3% |
+| shift_medium | 3% | 17% | 0.50 [0.46, 0.53] | does not catch | yes | 50% | 3% |
+| shift_heavy | 4% | 16% | 0.50 [0.47, 0.53] | does not catch | yes | 53% | 3% |
+| dilate_light | 1% | 9% | 0.45 [0.42, 0.48] | does not catch | yes | 27% | 3% |
+| dilate_medium | 1% | 8% | 0.43 [0.40, 0.45] | does not catch | yes | 30% | 3% |
+| dilate_heavy | 1% | 8% | 0.43 [0.40, 0.45] | does not catch | yes | 37% | 3% |
+| erode_light | 1% | 8% | 0.45 [0.42, 0.48] | does not catch | yes | 37% | 3% |
+| erode_medium | 0% | 7% | 0.44 [0.42, 0.47] | does not catch | yes | 30% | 3% |
+| erode_heavy | 0% | 10% | 0.46 [0.43, 0.48] | does not catch | yes | 37% | 3% |
+| simplify_light | 0% | 8% | 0.44 [0.42, 0.47] | does not catch | yes | 30% | 3% |
+| simplify_medium | 0% | 7% | 0.43 [0.40, 0.46] | does not catch | yes | 27% | 3% |
+| simplify_heavy | 0% | 7% | 0.41 [0.38, 0.44] | does not catch | yes | 20% | 3% |
+| relocate_light | 3% | 14% | 0.50 [0.47, 0.53] | does not catch | yes | 57% | 3% |
+| relocate_medium | 3% | 23% | 0.55 [0.52, 0.58] | does not catch | **NO** | 57% | 3% |
+| relocate_heavy | 8% | 57% | 0.71 [0.68, 0.75] | partly | yes | 73% | 3% |
+| holes_light | 76% | 77% | 0.86 [0.83, 0.89] | catches | yes | 90% | 3% |
+| holes_medium | 88% | 89% | 0.93 [0.91, 0.95] | catches | yes | 93% | 3% |
+| holes_heavy | 98% | 98% | 0.98 [0.97, 0.99] | catches | yes | 93% | 3% |
+| specks_light | 27% | 42% | 0.63 [0.60, 0.67] | does not catch | **NO** | 73% | 3% |
+| specks_medium | 84% | 87% | 0.90 [0.87, 0.92] | catches | yes | 73% | 3% |
+| specks_heavy | 99% | 100% | 0.97 [0.95, 0.99] | catches | yes | 73% | 3% |
+| rough_boundary_light | 8% | 18% | 0.50 [0.47, 0.53] | does not catch | yes | 73% | 3% |
+| rough_boundary_medium | 8% | 17% | 0.50 [0.47, 0.53] | does not catch | yes | 73% | 3% |
+| rough_boundary_heavy | 8% | 19% | 0.51 [0.47, 0.54] | does not catch | yes | 70% | 3% |
+| wrong_mask | 9% | 20% | 0.51 [0.48, 0.55] | does not catch | yes | 73% | 3% |
+| empty | 100% | 100% | 0.97 [0.95, 0.99] | catches | yes | 73% | 3% |
+| full | 100% | 100% | 0.35 [0.30, 0.40] | does not catch | **NO** | 0% | 65% |
+| fragment_light | 16% | 24% | 0.54 [0.51, 0.57] | does not catch | **NO** | 70% | 3% |
+| fragment_medium | 100% | 100% | 0.97 [0.95, 0.99] | catches | yes | 83% | 3% |
+| fragment_heavy | 100% | 100% | 0.97 [0.95, 0.99] | catches | yes | 77% | 3% |
+| dilate_heavy_25 | 10% | 23% | 0.48 [0.44, 0.51] | does not catch | yes | 57% | 4% |
+| dilate_heavy_50 | 29% | 42% | 0.56 [0.53, 0.60] | does not catch | yes | 47% | 5% |
+| erode_heavy_25 | 3% | 21% | 0.51 [0.48, 0.55] | does not catch | yes | 57% | 3% |
+| erode_heavy_50 | 100% | 100% | 1.00 [0.99, 1.00] | catches | **NO** | 3% | 3% |
+| relocate_far | 8% | 82% | 0.83 [0.79, 0.86] | partly | yes | 67% | 3% |
+
+#### Oxford-IIIT Pet (pet class as a binary mask), realistic mix
+
+| Kind | Perturbed (invalid) | WARNING+ | Any finding | AUROC [95% CI] | Verdict | Pre-registered | Held | P@30 | Top check (caught) |
+|---|---|---|---|---|---|---|---|---|---|
+| holes_light | 30 (0) | 63% | 90% | 0.92 [0.86, 0.97] | catches | catches | yes | 63% | G003 26, R004 1 |
+| holes_medium | 30 (0) | 87% | 97% | 0.97 [0.92, 0.99] | catches | catches | yes | 87% | G003 29 |
+| holes_heavy | 30 (0) | 97% | 100% | 0.99 [0.98, 1.00] | catches | catches | yes | 93% | G003 30 |
+| specks_light | 30 (0) | 0% | 100% | 0.96 [0.94, 0.98] | catches | partly | **NO** | 67% | R004 28, G002 2 |
+| specks_medium | 30 (0) | 80% | 100% | 0.99 [0.98, 1.00] | catches | catches | yes | 80% | G001 23, R004 5, G002 2 |
+| specks_heavy | 30 (0) | 100% | 100% | 1.00 [0.99, 1.00] | catches | catches | yes | 97% | G001 27, G002 3 |
+| empty | 30 (0) | 100% | 100% | 0.99 [0.97, 1.00] | catches | catches | yes | 90% | T001 30 |
+| full | 30 (0) | 100% | 100% | 0.99 [0.98, 1.00] | catches | catches | yes | 90% | T006 30 |
+| fragment_light | 30 (0) | 0% | 87% | 0.90 [0.84, 0.96] | catches | catches | yes | 73% | R004 25, G002 1 |
+| fragment_medium | 30 (0) | 100% | 100% | 1.00 [0.99, 1.00] | catches | catches | yes | 97% | G001 24, G002 6 |
+| fragment_heavy | 30 (0) | 100% | 100% | 1.00 [0.99, 1.00] | catches | catches | yes | 97% | G001 18, G002 12 |
+| dilate_heavy_25 | 30 (0) | 13% | 17% | 0.55 [0.48, 0.62] | does not catch | does not catch / partly | yes | 17% | T006 5 |
+| dilate_heavy_50 | 30 (0) | 57% | 67% | 0.80 [0.71, 0.89] | partly | does not catch / partly | yes | 57% | T006 20 |
+| erode_heavy_25 | 19 (11) | 5% | 68% | 0.81 [0.70, 0.91] | partly | does not catch | **NO** | 43% | R001 8, R002 3, R003 2 |
+| erode_heavy_50 | 0 (30) | - | - | n/a | n/a | partly | n/a (all perturbed masks invalid) | 0% | - |
+| relocate_far | 4 (26) | 0% | 100% | 0.98 [0.96, 0.99] | catches | catches / partly | yes | 13% | R002 3, R001 1 |
+
+Untouched Pet originals (n = 270): WARNING+ 0%-1%, any finding 3%-9%.
+
+
+![AUROC per variant, Oxford-IIIT Pet realistic mix](img/final_auroc_pet_realistic.png)
+
+### Pet limits
+- The trimap was reduced to a binary mask: class 1 (pet) is the object; the border band (class 3)
+  and the background are "no object". The border band is therefore part of the background, and
+  multi-class behaviour was not tested here.
+- Pets fill the frame, so `relocate_far` left only 4 valid masks of 30 (26 invalid); that row
+  rests on 4 samples.
+- No threshold was tuned on Pet.
+
+### Limits of this benchmark
+- **Not real annotation errors.** Synthetic perturbations do not replace human annotation errors.
+- **Datasets.** One base dataset (ISIC 2018 Task 1, 300 samples), plus a partial check on Pet
+  (8 kinds, binary).
+- **No independent labeller.** No test with an independent labeller has been done.
+- **ISIC baseline.** ISIC's own defects shape the baseline: 3-4% of the untouched masks have a
+  WARNING.
+- **Relative checks always flag some samples.** By definition, the relative checks flag a few
+  masks of any dataset.
+- **Realistic layout.** It has 30 perturbed masks, so the AUROC intervals are wide (often ±0.05 to
+  ±0.10).
+- **Paired layout.** The secondary layout (50%) is not representative of real datasets; see above.
