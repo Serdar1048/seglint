@@ -39,8 +39,27 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
-console = Console()
-err_console = Console(stderr=True)
+PIPE_CLOSED_EXIT = 141  # 128 + SIGPIPE (13)
+
+
+class _Console(Console):
+    """rich Console that exits with PIPE_CLOSED_EXIT when its reader has gone away.
+
+    Recent rich (15.0.0 here) catches BrokenPipeError itself and calls `on_broken_pipe`, which exits
+    with 1; on Linux and macOS that hid the closed pipe behind the "finding" exit code. Same
+    steps as rich, other exit code. Windows reports a closed pipe as OSError EINVAL instead,
+    which `run()` handles.
+    """
+
+    def on_broken_pipe(self) -> None:
+        self.quiet = True
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        raise SystemExit(PIPE_CLOSED_EXIT)
+
+
+console = _Console()
+err_console = _Console(stderr=True)
 
 
 def _show_version(value: bool) -> None:
@@ -62,9 +81,6 @@ def main(
     ] = False,
 ) -> None:
     """A health check for segmentation masks that never needs a model or the images' content."""
-
-
-PIPE_CLOSED_EXIT = 141  # 128 + SIGPIPE (13)
 
 
 def _stdout_pipe_closed(exc: OSError) -> bool:
