@@ -670,3 +670,155 @@ Untouched Pet originals (n = 270): WARNING+ 0%-1%, any finding 3%-9%.
 - **Realistic layout.** It has 30 perturbed masks, so the AUROC intervals are wide (often ±0.05 to
   ±0.10).
 - **Paired layout.** The secondary layout (50%) is not representative of real datasets; see above.
+
+## Post-hoc changes (v0.1.1): NOT part of the pre-registered test
+
+> **Label: outside the pre-registered test.** The three changes below were made **after** the
+> pre-registered final benchmark, in response to its results. The pre-registration and the results
+> above are kept unchanged. The numbers in this section re-run the same datasets (same samples,
+> perturbations and seeds) with the changed code, so they measure the effect of the changes. They
+> are not an independent confirmation: the changes were chosen after seeing these data.
+
+**Changes** (seglint commit `fca47ec`; each with its own commit):
+1. **`--budget` never cuts absolute findings** (`f27a50e`).
+   - Every sample with an absolute finding (S001-S008, T001, T005, T006, G001, fixed floors of
+     G002/G003) is listed. N limits only the relative/geometric rest.
+   - Counts by kind in the CLI and the report.
+   - Reason, measured: all 30 empty masks were flagged, but only 73% made the 30-row list (63% for
+     image-filling masks).
+2. **Majority notice** (`2eaed79`).
+   - Fires when one relative check flags more than 20% of the samples (threshold fixed before
+     measuring). Notice only.
+   - Reason, measured: in the paired layout, 50% image-filling masks moved the area median to 99.1%,
+     and 192 untouched masks got an R001 WARNING.
+3. **R001 on a logit scale** (`fca47ec`, clip 1e-4).
+   - Reason, measured: on the log scale the upper limit of the normal range passed 100% (ISIC
+     development set: 1253%), so the high side could never fire.
+
+**Re-run:** ISIC realistic (35 variants), ISIC paired (35), Pet realistic (16). All at commit
+`fca47ec` with a clean `src/`, same commands as above. Re-analysing the v0.1 runs with the updated
+analysis code reproduces the published v0.1 numbers exactly.
+
+#### 1. Budget: are the perturbed masks in the `--budget 30` output? (ISIC and Pet, realistic)
+
+| Data | Kind | In the list, v0.1 (30 rows) | In the list, v0.1.1 (absolute + 30) | List size v0.1.1 | Precision of the whole list v0.1 -> v0.1.1 |
+|---|---|---|---|---|---|
+| ISIC | empty | 73% | 100% | 69 | 73% -> 43% |
+| ISIC | full | 63% | 100% | 69 | 63% -> 43% |
+| ISIC | holes_heavy | 87% | 97% | 68 | 87% -> 43% |
+| ISIC | fragment_medium | 73% | 100% | 69 | 73% -> 43% |
+| ISIC | specks_heavy | 73% | 100% | 69 | 73% -> 43% |
+| ISIC | relocate_far | 82% | 82% | 40 | 47% -> 35% |
+| ISIC | dilate_heavy_50 | 33% | 37% | 49 | 33% -> 22% |
+| Pet | empty | 90% | 100% | 61 | 90% -> 49% |
+| Pet | full | 90% | 100% | 61 | 90% -> 49% |
+| Pet | holes_heavy | 93% | 100% | 60 | 93% -> 50% |
+| Pet | fragment_medium | 97% | 100% | 61 | 97% -> 49% |
+| Pet | specks_heavy | 97% | 100% | 61 | 97% -> 49% |
+| Pet | relocate_far | 100% | 100% | 31 | 13% -> 13% |
+| Pet | dilate_heavy_50 | 57% | 70% | 51 | 57% -> 41% |
+
+#### 2. R001-affected kinds (logit scale), realistic
+
+| Data | Kind | AUROC v0.1 | AUROC v0.1.1 | R001 on perturbed v0.1 -> v0.1.1 | R001 on originals v0.1 -> v0.1.1 |
+|---|---|---|---|---|---|
+| ISIC | relocate_light | 0.56 [0.47, 0.65] | 0.56 [0.47, 0.65] | 0% -> 0% | 0% -> 0% |
+| ISIC | relocate_medium | 0.77 [0.68, 0.86] | 0.77 [0.68, 0.86] | 0% -> 0% | 0% -> 0% |
+| ISIC | relocate_heavy | 0.89 [0.82, 0.95] | 0.89 [0.82, 0.95] | 4% -> 4% | 0% -> 0% |
+| ISIC | empty | 0.97 [0.95, 0.99] | 0.97 [0.95, 0.99] | 0% -> 0% | 0% -> 0% |
+| ISIC | full | 0.96 [0.94, 0.98] | 0.96 [0.94, 0.98] | 0% -> 100% | 0% -> 0% |
+| ISIC | dilate_heavy_25 | 0.55 [0.47, 0.65] | 0.55 [0.47, 0.65] | 0% -> 17% | 0% -> 0% |
+| ISIC | dilate_heavy_50 | 0.61 [0.51, 0.72] | 0.61 [0.51, 0.72] | 0% -> 33% | 0% -> 0% |
+| ISIC | erode_heavy_25 | 0.48 [0.42, 0.55] | 0.48 [0.42, 0.55] | 0% -> 0% | 0% -> 0% |
+| ISIC | erode_heavy_50 | n/a | n/a | - -> - | 0% -> 0% |
+| ISIC | relocate_far | 0.96 [0.94, 0.98] | 0.96 [0.94, 0.98] | 0% -> 0% | 0% -> 0% |
+| Pet | empty | 0.99 [0.97, 1.00] | 0.99 [0.97, 1.00] | 0% -> 0% | 1% -> 1% |
+| Pet | full | 0.99 [0.98, 1.00] | 0.99 [0.98, 1.00] | 0% -> 100% | 1% -> 0% |
+| Pet | dilate_heavy_25 | 0.55 [0.48, 0.62] | 0.58 [0.50, 0.66] | 0% -> 23% | 1% -> 0% |
+| Pet | dilate_heavy_50 | 0.80 [0.71, 0.89] | 0.82 [0.73, 0.91] | 0% -> 70% | 1% -> 0% |
+| Pet | erode_heavy_25 | 0.81 [0.70, 0.91] | 0.76 [0.65, 0.87] | 58% -> 42% | 0% -> 0% |
+| Pet | erode_heavy_50 | n/a | n/a | - -> - | 1% -> 1% |
+| Pet | relocate_far | 0.98 [0.96, 0.99] | 0.98 [0.96, 0.99] | 75% -> 75% | 1% -> 1% |
+
+#### 3. Majority notice in the runs (v0.1.1)
+
+- ISIC realistic: no notice in any run
+- ISIC paired: `relocate_heavy`: R002 25%; `fragment_medium`: R004 44%; `relocate_far`: R002 28%
+- Pet realistic: no notice in any run
+
+#### 4. Untouched originals: WARNING+ and any finding (range over runs)
+
+| Data | WARNING+ v0.1 | WARNING+ v0.1.1 | Any v0.1 | Any v0.1.1 |
+|---|---|---|---|---|
+| ISIC realistic (270) | 3%-4% | 3%-4% | 10%-20% | 10%-20% |
+| Pet realistic (270) | 0%-1% | 0%-1% | 3%-9% | 3%-9% |
+| ISIC paired (300) | 3%-65% | 3%-6% | 9%-88% | 9%-34% |
+
+#### 5. Every kind: did anything else change? (AUROC, ISIC realistic / Pet realistic / ISIC paired)
+
+| Kind | ISIC realistic v0.1 -> v0.1.1 | Pet realistic v0.1 -> v0.1.1 | ISIC paired v0.1 -> v0.1.1 |
+|---|---|---|---|
+| shift_light | unchanged | - | unchanged |
+| shift_medium | unchanged | - | unchanged |
+| shift_heavy | unchanged | - | unchanged |
+| dilate_light | unchanged | - | unchanged |
+| dilate_medium | unchanged | - | unchanged |
+| dilate_heavy | unchanged | - | unchanged |
+| erode_light | unchanged | - | unchanged |
+| erode_medium | unchanged | - | unchanged |
+| erode_heavy | unchanged | - | unchanged |
+| simplify_light | unchanged | - | unchanged |
+| simplify_medium | unchanged | - | unchanged |
+| simplify_heavy | unchanged | - | unchanged |
+| relocate_light | unchanged | - | unchanged |
+| relocate_medium | unchanged | - | unchanged at 2 decimals |
+| relocate_heavy | unchanged | - | 0.71 [0.68, 0.75] -> 0.71 [0.67, 0.75] |
+| holes_light | unchanged | unchanged | unchanged |
+| holes_medium | unchanged | unchanged | unchanged |
+| holes_heavy | unchanged | unchanged | unchanged |
+| specks_light | unchanged | unchanged | unchanged |
+| specks_medium | unchanged | unchanged | unchanged |
+| specks_heavy | unchanged | unchanged | unchanged |
+| rough_boundary_light | unchanged | - | unchanged |
+| rough_boundary_medium | unchanged | - | unchanged |
+| rough_boundary_heavy | unchanged | - | unchanged |
+| wrong_mask | unchanged | - | unchanged |
+| empty | unchanged | unchanged | unchanged |
+| full | unchanged | unchanged | 0.35 [0.30, 0.40] -> 0.94 [0.92, 0.97] |
+| fragment_light | unchanged | unchanged | unchanged |
+| fragment_medium | unchanged | unchanged | unchanged |
+| fragment_heavy | unchanged | unchanged | unchanged |
+| dilate_heavy_25 | unchanged | 0.55 [0.48, 0.62] -> 0.58 [0.50, 0.66] | unchanged |
+| dilate_heavy_50 | unchanged | 0.80 [0.71, 0.89] -> 0.82 [0.73, 0.91] | unchanged |
+| erode_heavy_25 | unchanged | 0.81 [0.70, 0.91] -> 0.76 [0.65, 0.87] | unchanged |
+| erode_heavy_50 | unchanged | unchanged | unchanged |
+| relocate_far | unchanged | unchanged | unchanged |
+
+**Reading (measured; explanations marked as readings):**
+- **Budget:** every perturbed empty, image-filling, heavily holed or fragmented mask is now in the
+  list (100%, was 63-87% on ISIC).
+  - The cost is a longer list: 69 rows on ISIC (39 absolute + 30).
+  - The precision of the whole list falls (ISIC empty: 73% -> 43%). The absolute part also holds
+    the fixed-floor G003 WARNINGs of untouched masks, and the 30 relative rows are mostly
+    untouched masks.
+- **R001 / logit:** on ISIC realistic, no AUROC changed. R001 now also flags 100% of the
+  image-filling masks and 17% / 33% of the heavily dilated ones. Those samples already had a T006
+  WARNING or were ranked by other checks, so the ranking did not move. R001 still flags 0% of the
+  untouched ISIC masks.
+  - Pet: `dilate_heavy_50` 0.80 -> 0.82, `dilate_heavy_25` 0.55 -> 0.58.
+  - **Pet `erode_heavy_25` got worse:** 0.81 [0.70, 0.91] -> 0.76 [0.65, 0.87]. R001 now catches
+    42% instead of 58% of those masks. Reading: for small shares logit and log are close, but the
+    scale of the whole Pet distribution grew on the logit scale.
+  - ISIC paired `full`: 0.35 -> 0.94; untouched masks with a WARNING 65% -> 6%; R001 on untouched
+    masks 85% -> 0%.
+- **Majority notice:** it fires in 3 paired runs (`relocate_heavy` R002 25%, `relocate_far` R002
+  28%, `fragment_medium` R004 44%) and in no realistic run.
+  - **It does not fire in the paired `full` run**, the case that motivated it. Logit removed the
+    over-flagging there: R001 flags none of the untouched masks.
+  - On synthetic data an exact 50/50 mix of near-full and normal masks no longer makes R001 flag
+    the normal half. At 75% near-full masks it flags the minority and the notice fires
+    (`tests/test_majority.py`).
+- **Untouched originals, realistic:** unchanged. ISIC WARNING+ 3-4%, any finding 10-20%; Pet
+  0-1% / 3-9%.
+- **Everything else:** all other AUROCs are identical or identical at two decimals. Exception:
+  paired `relocate_heavy`, where only the lower bound moved by 0.01.
