@@ -1,6 +1,7 @@
 """Closing stdout early (`seglint check ... | head -1`) ends quietly; files are still written."""
 
 import errno
+import os
 import subprocess
 import sys
 
@@ -20,13 +21,21 @@ def demo_root(tmp_path_factory):
 
 
 def _run_with_closed_stdout(args):
-    """Start the CLI, close the read end of its stdout at once, return (exit code, stderr)."""
-    p = subprocess.Popen(
-        [sys.executable, "-c", ENTRY, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    )
-    p.stdout.close()  # the reader goes away before the first line is printed
-    err = p.stderr.read().decode(errors="replace")
-    return p.wait(timeout=120), err
+    """Run the CLI with a stdout pipe whose read end is closed before the child starts.
+
+    No timing is involved: the child's first write to stdout fails (POSIX: EPIPE, raised as
+    BrokenPipeError since Python ignores SIGPIPE; Windows: OSError EINVAL). Returns
+    (exit code, stderr).
+    """
+    r, w = os.pipe()
+    os.close(r)
+    try:
+        p = subprocess.run(
+            [sys.executable, "-c", ENTRY, *args], stdout=w, stderr=subprocess.PIPE, timeout=120
+        )
+    finally:
+        os.close(w)
+    return p.returncode, p.stderr.decode(errors="replace")
 
 
 def test_closed_stdout_exits_quietly_and_files_are_written(demo_root, tmp_path):
@@ -39,6 +48,52 @@ def test_closed_stdout_exits_quietly_and_files_are_written(demo_root, tmp_path):
     assert "Errno" not in err and "BrokenPipe" not in err, err
     assert report.is_file() and report.stat().st_size > 0
     assert js.is_file() and js.stat().st_size > 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipeline with head(1)")
+def test_real_head_pipeline_shows_no_traceback(demo_root):
+    """`seglint check ... | head -1`: quiet, whatever wins the race.
+
+    If the whole output fits into the pipe buffer before head exits, seglint ends normally
+    (0 or 1); otherwise it gets a closed pipe (141). A traceback is wrong in every case.
+    """
+    p1 = subprocess.Popen(
+        [sys.executable, "-c", ENTRY, "check", str(demo_root)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    p2 = subprocess.Popen(["head", "-1"], stdin=p1.stdout, stdout=subprocess.DEVNULL)
+    p1.stdout.close()  # head is now the only reader
+    p2.wait(timeout=120)
+    err = p1.stderr.read().decode(errors="replace")
+    code = p1.wait(timeout=120)
+    assert code in {0, 1, 141}, (code, err)
+    assert err == "", err
+
+
+def test_rich_broken_pipe_hook_exits_with_141(monkeypatch):
+    """Recent rich catches BrokenPipeError itself and calls on_broken_pipe (exit 1 by default)."""
+
+    class ClosedPipe:
+        def write(self, text):
+            raise BrokenPipeError(errno.EPIPE, "broken pipe")
+
+        def flush(self):
+            raise BrokenPipeError(errno.EPIPE, "broken pipe")
+
+        def isatty(self):
+            return False
+
+    dup2 = []
+    monkeypatch.setattr(cli.os, "open", lambda *a: -1)
+    monkeypatch.setattr(cli.os, "dup2", lambda *a: dup2.append(a))  # keep pytest's stdout
+    c = cli._Console(file=ClosedPipe())
+    with pytest.raises((SystemExit, BrokenPipeError)) as e:
+        c.print("line")
+    if isinstance(e.value, SystemExit):  # rich called the hook
+        assert e.value.code == cli.PIPE_CLOSED_EXIT == 141 and c.quiet and dup2
+    else:  # an older rich raised it; run() turns it into 141
+        assert cli._stdout_pipe_closed(e.value)
 
 
 def test_open_stdout_keeps_the_exit_code_contract(demo_root):
