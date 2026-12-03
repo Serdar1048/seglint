@@ -53,8 +53,20 @@ PARAMS: dict[str, tuple] = {
     # v2: smooth radial displacement along the outer contour, peak amplitude / L (see _roughen)
     "rough_boundary": (0.005, 0.01, 0.02),
     "wrong_mask": (None,),  # mask of another sample, resized to this image (single level)
+    # --- final benchmark kinds (fixed before any run; perturbation seed NEW_KINDS_SEED) ---
+    "empty": (None,),  # mask deleted (the perturbation itself is the empty mask: always valid)
+    "full": (None,),  # mask fills the whole image
+    "fragment": (5, 15, 40),  # cut by thin random lines until at least that many pieces
+    "dilate_heavy": (0.25, 0.50),  # Euclidean growth radius / L
+    "erode_heavy": (0.25, 0.50),  # Euclidean shrink radius / L (empty result -> invalid)
+    "relocate_far": (1.50,),  # translation distance / L, cropped at the image border
 }
 KINDS = list(PARAMS)
+NEW_KINDS = {"empty", "full", "fragment", "dilate_heavy", "erode_heavy", "relocate_far"}
+NEW_KINDS_SEED = 5679
+# fragment: cut width = max(2, FRAGMENT_GAP_FRAC * L) px; at most FRAGMENT_MAX_CUTS cuts
+FRAGMENT_GAP_FRAC = 0.01
+FRAGMENT_MAX_CUTS = 300
 # rough_boundary v2: the white noise along the contour is smoothed with a circular Gaussian whose
 # sigma is this fraction of the contour length (in contour points, at least 2 points).
 ROUGH_SIGMA_FRAC = 0.005
@@ -166,6 +178,33 @@ def _pick(candidates: np.ndarray, n: int, rng: np.random.Generator) -> list[tupl
     return [(int(ys[i]), int(xs[i])) for i in idx]
 
 
+def n_pieces(mask: np.ndarray) -> int:
+    """8-connected foreground components."""
+    return cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)[0] - 1
+
+
+def _fragment(mask: np.ndarray, target: int, rng: np.random.Generator, L: int) -> np.ndarray:
+    """Cut the mask with straight lines (width ~1% of L) through random foreground points until
+    it has at least `target` pieces. Each line crosses the whole image."""
+    gap = max(2, round(FRAGMENT_GAP_FRAC * L))
+    h, w = mask.shape
+    reach = float(h + w)
+    out = mask.astype(np.uint8).copy()
+    for _ in range(FRAGMENT_MAX_CUTS):
+        if n_pieces(out) >= target:
+            break
+        ys, xs = np.nonzero(out)
+        if len(ys) == 0:
+            break
+        i = int(rng.integers(len(ys)))
+        a = rng.uniform(0, np.pi)
+        dx, dy = np.cos(a) * reach, np.sin(a) * reach
+        p1 = (int(xs[i] - dx), int(ys[i] - dy))
+        p2 = (int(xs[i] + dx), int(ys[i] + dy))
+        cv2.line(out, p1, p2, 0, thickness=gap)
+    return out > 0
+
+
 def perturb(
     mask: np.ndarray,
     kind: str,
@@ -178,16 +217,23 @@ def perturb(
     L = lesion_size(mask)
     p = PARAMS[kind][level]
     info: dict = {"L": L}
-    if kind in ("shift", "relocate"):
+    if kind == "empty":
+        out = np.zeros_like(mask)
+    elif kind == "full":
+        out = np.ones_like(mask)
+    elif kind == "fragment":
+        out = _fragment(mask, p, rng, L) if L else mask.copy()
+        info["pieces"] = n_pieces(out)
+    elif kind in ("shift", "relocate", "relocate_far"):
         d = p * L
         a = rng.uniform(0, 2 * np.pi)
         out = _translate(mask, d * np.cos(a), d * np.sin(a))
         info.update(dist_px=round(d, 1), kept_frac=round(out.sum() / max(mask.sum(), 1), 4))
-    elif kind == "dilate":
+    elif kind in ("dilate", "dilate_heavy"):
         r = max(1.0, p * L)
         out = mask | (_dist_outside(mask) <= r)
         info["radius_px"] = round(r, 1)
-    elif kind == "erode":
+    elif kind in ("erode", "erode_heavy"):
         r = max(1.0, p * L)
         out = _dist_inside(mask) > r
         info["radius_px"] = round(r, 1)
@@ -218,7 +264,7 @@ def perturb(
         out = cv2.resize(donor.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST) > 0
     else:
         raise ValueError(kind)
-    valid = bool(out.any())
+    valid = bool(out.any()) or kind == "empty"  # an empty result is the point of "empty"
     inter = np.logical_and(out, mask).sum()
     union = np.logical_or(out, mask).sum()
     info["iou_vs_original"] = round(float(inter / union), 4) if union else 1.0
@@ -231,7 +277,12 @@ def _variants() -> list[tuple[str, int]]:
 
 
 def _variant_name(kind: str, level: int) -> str:
-    return kind if len(PARAMS[kind]) == 1 else f"{kind}_{LEVELS[level]}"
+    n = len(PARAMS[kind])
+    if n == 1:
+        return kind
+    if n == 3:
+        return f"{kind}_{LEVELS[level]}"
+    return f"{kind}_{round(100 * PARAMS[kind][level])}"  # e.g. dilate_heavy_25
 
 
 def _read_mask(path: Path) -> np.ndarray:
@@ -248,13 +299,16 @@ def _link(src: Path, dst: Path) -> None:
 
 
 def _build_one(task: tuple) -> list[dict]:
-    idx, sid, donor_sid, img_path, masks_dir, suffix, out, realistic = task
+    idx, sid, donor_sid, img_path, masks_dir, suffix, out, realistic, kinds = task
     out = Path(out)
     mask = _read_mask(Path(masks_dir) / f"{sid}{suffix}.png")
     donor = _read_mask(Path(masks_dir) / f"{donor_sid}{suffix}.png")
     rows = []
     for vi, (kind, level) in enumerate(_variants()):
-        rng = np.random.default_rng([PERTURB_SEED, vi, idx])
+        if kind not in kinds:
+            continue
+        seed = NEW_KINDS_SEED if kind in NEW_KINDS else PERTURB_SEED
+        rng = np.random.default_rng([seed, vi, idx])
         pm, valid, info = perturb(mask, kind, level, rng, donor=donor)
         vdir = out / "datasets" / _variant_name(kind, level)
         if valid:
@@ -283,6 +337,8 @@ def _build_one(task: tuple) -> list[dict]:
 def build(args: argparse.Namespace) -> None:
     images, masks, out = Path(args.images), Path(args.masks), Path(args.out)
     suffix = args.mask_suffix
+    kinds = {k for k, _ in _selected(args.only)}
+    names = [_variant_name(k, i) for k, i in _variants() if k in kinds]
     tail = f"{suffix}.png"
     all_ids = sorted(p.name[: -len(tail)] for p in masks.glob(f"*{tail}"))
     ids = sorted(random.Random(SELECT_SEED).sample(all_ids, args.n))
@@ -310,13 +366,13 @@ def build(args: argparse.Namespace) -> None:
         ]
 
     dsets = out / "datasets"
-    for name in ["baseline"] + [_variant_name(k, i) for k, i in _variants()]:
+    for name in ["baseline", *names]:
         for sub in ("images", "masks"):
             d = dsets / name / sub
             d.mkdir(parents=True, exist_ok=True)
             for old in d.iterdir():
                 old.unlink()
-    for name in ["baseline"] + [_variant_name(k, i) for k, i in _variants()]:
+    for name in ["baseline", *names]:
         for sid in ids:
             _link(img_of[sid], dsets / name / "images" / img_of[sid].name)
             _link(masks / f"{sid}{tail}", dsets / name / "masks" / f"{sid}{tail}")
@@ -325,7 +381,7 @@ def build(args: argparse.Namespace) -> None:
     # and no sample appears twice.
     realistic_set = set(random.Random(REALISTIC_SEED).sample(ids, REALISTIC_N_PERTURBED))
     rsets = out / "datasets_realistic"
-    for name in [_variant_name(k, i) for k, i in _variants()]:
+    for name in names:
         for sub in ("images", "masks"):
             d = rsets / name / sub
             d.mkdir(parents=True, exist_ok=True)
@@ -337,7 +393,7 @@ def build(args: argparse.Namespace) -> None:
                 _link(masks / f"{sid}{tail}", rsets / name / "masks" / f"{sid}{tail}")
 
     tasks = [(i, sid, donors[i], str(img_of[sid]), str(masks), suffix, str(out),
-              sid in realistic_set)
+              sid in realistic_set, kinds)
              for i, sid in enumerate(ids)]  # fmt: skip
     rows: list[dict] = []
     t0 = time.time()
@@ -354,7 +410,9 @@ def build(args: argparse.Namespace) -> None:
         "params": {k: list(v) for k, v in PARAMS.items()}, "samples": ids,
         "blind_overlap": overlap, "build_seconds": round(time.time() - t0, 1),
         "realistic_perturbed": sorted(realistic_set), "realistic_seed": REALISTIC_SEED,
-        "rough_sigma_frac": ROUGH_SIGMA_FRAC, "perturbation_version": 2,
+        "rough_sigma_frac": ROUGH_SIGMA_FRAC, "perturbation_version": 3,
+        "new_kinds_seed": NEW_KINDS_SEED, "kinds": sorted(kinds), "variants": names,
+        "fragment_gap_frac": FRAGMENT_GAP_FRAC,
         "mask_suffix": suffix,
     }  # fmt: skip
     (out / "selection.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -730,6 +788,7 @@ def main() -> None:
     b.add_argument("--n", type=int, default=300)
     b.add_argument("--workers", type=int, default=8)
     b.add_argument("--blind-key", help="key.csv of the blind test, to list overlapping samples")
+    b.add_argument("--only", help="comma-separated perturbation kinds (default: all)")
     r = sub.add_parser("run")
     r.add_argument("--out", required=True)
     r.add_argument("--workers", type=int, default=8)

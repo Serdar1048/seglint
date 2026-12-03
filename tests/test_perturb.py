@@ -184,3 +184,73 @@ def test_rough_boundary_v2_adds_no_holes_and_roughness_grows_with_level(seed):
         assert n_components(out) == 1
         values.append(_roughness(out))
     assert values == sorted(values) and len(set(values)) == 4
+
+
+# ---- final-benchmark kinds ------------------------------------------------------------------
+
+
+def test_empty_is_empty_and_counts_as_valid():
+    out, valid, _ = pb.perturb(disc(), "empty", 0, rng())
+    assert valid and not out.any()
+
+
+def test_full_fills_the_image():
+    out, valid, _ = pb.perturb(disc(), "full", 0, rng())
+    assert valid and out.all()
+
+
+@pytest.mark.parametrize(("level", "target"), [(0, 5), (1, 15), (2, 40)])
+def test_fragment_reaches_the_target_piece_count(level, target):
+    m = disc(r=150)
+    out, valid, info = pb.perturb(m, "fragment", level, rng(level))
+    assert valid
+    assert target <= info["pieces"] == pb.n_pieces(out) <= 2 * target + 5
+    assert out.sum() < m.sum() and not (out & ~m).any()  # only cuts, nothing added
+    assert out.sum() > 0.6 * m.sum()  # thin cuts: most of the mask survives
+
+
+def test_fragment_cut_width_is_about_one_percent_of_lesion_size():
+    m = np.zeros((600, 600), bool)
+    m[100:500, 100:500] = True  # L = 400 -> cut width max(2, 4) = 4 px
+    out, _, _ = pb.perturb(m, "fragment", 0, np.random.default_rng(3))
+    removed = m.sum() - out.sum()
+    assert removed > 0
+    # each cut through a 400 px square removes about 400..570 px * width; width 4 -> < 3000/cut
+    assert removed / max(pb.n_pieces(out) - 1, 1) < 3000
+
+
+@pytest.mark.parametrize("level", [0, 1])
+def test_dilate_heavy_grows_by_the_heavy_radius(level):
+    m = disc(r=60, shape=(600, 600), cy=300, cx=300)
+    L = pb.lesion_size(m)
+    out, valid, info = pb.perturb(m, "dilate_heavy", level, rng())
+    r = 60 + pb.PARAMS["dilate_heavy"][level] * L
+    assert valid and abs(out.sum() - np.pi * r * r) / (np.pi * r * r) < 0.05
+
+
+def test_erode_heavy_that_removes_the_mask_is_invalid():
+    m = disc(r=60)  # L = 121; 50% of L = 60.5 px removes a disc of radius 60 entirely
+    out, valid, _ = pb.perturb(m, "erode_heavy", 1, rng())
+    assert not valid and not out.any()
+    out, valid, _ = pb.perturb(m, "erode_heavy", 0, rng())  # 25%: radius 60 - 30 = 30 left
+    assert valid and abs(out.sum() - np.pi * 30**2) / (np.pi * 30**2) < 0.1
+
+
+def test_relocate_far_moves_by_one_and_a_half_lesion_sizes_and_crops():
+    m = disc(cy=200, cx=200, r=80)
+    out, valid, info = pb.perturb(m, "relocate_far", 0, rng(1))
+    assert info["dist_px"] == round(1.5 * pb.lesion_size(m), 1)
+    assert info["kept_frac"] < 1.0  # 241 px from the centre of a 400 px image: partly outside
+
+
+def test_existing_kinds_keep_their_variant_index_and_names():
+    names = [pb._variant_name(k, i) for k, i in pb._variants()]
+    assert names[:25] == [
+        *(f"{k}_{lv}" for k in ("shift", "dilate", "erode", "simplify", "relocate", "holes",
+                                "specks", "rough_boundary") for lv in pb.LEVELS),
+        "wrong_mask",
+    ][:25]  # fmt: skip
+    assert names[25:] == [
+        "empty", "full", "fragment_light", "fragment_medium", "fragment_heavy",
+        "dilate_heavy_25", "dilate_heavy_50", "erode_heavy_25", "erode_heavy_50", "relocate_far",
+    ]  # fmt: skip
