@@ -36,7 +36,7 @@ coco = ["pycocotools"]
 dev = ["pytest", "pytest-cov", "ruff", "matplotlib"]
 
 [project.scripts]
-seglint = "seglint.cli:app"
+seglint = "seglint.cli:run"
 
 [tool.hatch.version]
 path = "src/seglint/__init__.py"

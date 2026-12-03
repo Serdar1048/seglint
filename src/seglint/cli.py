@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -59,6 +62,41 @@ def main(
     ] = False,
 ) -> None:
     """Model-free linter for image segmentation datasets."""
+
+
+def _stdout_pipe_closed(exc: OSError) -> bool:
+    """True when `exc` comes from writing to a stdout whose reader went away.
+
+    POSIX raises BrokenPipeError (EPIPE). Windows raises OSError EINVAL instead; that errno is
+    also used for unrelated problems, so it only counts when stdout itself still cannot be
+    flushed.
+    """
+    if isinstance(exc, BrokenPipeError) or exc.errno == errno.EPIPE:
+        return True
+    if exc.errno != errno.EINVAL:
+        return False
+    try:
+        sys.stdout.flush()
+    except OSError:
+        return True
+    return False
+
+
+def run() -> None:
+    """Console entry point: the Typer app, plus a quiet exit when stdout is closed early.
+
+    Follows the BrokenPipeError pattern of the Python docs (signal module): stdout is pointed
+    at os.devnull so that the interpreter's final flush does not fail again, and the process
+    exits with code 1, because the command was cut short.
+    """
+    try:
+        app()
+    except OSError as e:
+        if not _stdout_pipe_closed(e):
+            raise
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        sys.exit(1)
 
 
 @app.command()
@@ -235,6 +273,9 @@ def check(
     budget_block = result.budget
     for w in result.warnings:
         err_console.print(f"[yellow]warning:[/yellow] {w['message']}")
+    # Write every file before printing to stdout, so that a reader closing the pipe early
+    # (`seglint check ... | head -1`) cannot stop a file from being written.
+    written: list[str] = []
     if report is not None:
         try:
             info = result.write_report(
@@ -246,21 +287,21 @@ def check(
             )
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e
-        if not quiet:
-            console.print(f"report: {report} ({info['file_bytes'] / 1e6:.1f} MB)")
+        written.append(f"report: {report} ({info['file_bytes'] / 1e6:.1f} MB)")
     if export_examples is not None:
         try:
             files = result.export_examples(export_examples, max_examples)
         except OSError as e:
             raise _fail(f"cannot write to {export_examples}: {e}") from e
-        if not quiet:
-            console.print(f"exported {len(files)} example images to {export_examples}")
+        written.append(f"exported {len(files)} example images to {export_examples}")
     if json_out is not None:
         try:
             result.to_json(json_out)
         except OSError as e:
             raise _fail(f"cannot write {json_out}: {e}") from e
     if not quiet:
+        for line in written:
+            console.print(line)
         if result.config.reference is not None:
             console.print(
                 f"judging against calibrated reference statistics "
