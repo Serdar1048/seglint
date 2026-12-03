@@ -475,6 +475,62 @@ def _explain(path, config_file, mask_suffix, ignore_index, binary, background,
 
 
 @app.command()
+def demo(
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out",
+            help="Folder for the demo data, report and answer key (default: a "
+            "new temporary folder).",
+        ),
+    ] = None,
+    seed: Annotated[int, typer.Option("--seed", help="Random seed of the synthetic data.")] = 0,
+) -> None:
+    """Build a small synthetic dataset with planted defects, check it and write an HTML report.
+
+    No download and no network are needed. The planted defects are listed in
+    demo_answer_key.json (and below), not in the report, so the report can be checked against
+    them.
+    """
+    import tempfile
+    import time
+
+    from seglint.demo import build_dataset, caught, write_answer_key
+
+    t0 = time.time()
+    root = out if out is not None else Path(tempfile.mkdtemp(prefix="seglint-demo-"))
+    data = root / "data"
+    planted = build_dataset(data, seed)
+    key = root / "demo_answer_key.json"
+    write_answer_key(key, planted, seed)
+    run = _run(data, "png", None, None, None, None, None, None, False, None, None, None, False,
+               None, True)  # fmt: skip
+    res = run.result
+    stats, skipped = stats_for(res, run.cfg)
+    normal = dataset_normal(res, run.cfg, stats, skipped, None, None)
+    notices = majority_warnings(res, run.cfg)
+    report = root / "report.html"
+    write_report(res, run.cfg, dataset_label(data, None, False), report,
+                 checks_run=run.check_ids, dataset_normal=normal,
+                 provenance=effective_values(run.cfg), skipped_junk=run.skipped_junk,
+                 warnings=notices)  # fmt: skip
+    data_json = build_report(res, run.cfg, str(data), run.layout, Severity.ERROR)
+    data_json["dataset_normal"] = normal
+    data_json["warnings"] = notices
+    write_json(data_json, root / "results.json")
+    hits = caught(planted, res.issues)
+    console.print(f"seglint demo: {len(res.samples)} synthetic samples (seed {seed}), "
+                  f"{len(res.issues)} findings, {time.time() - t0:.1f} s")  # fmt: skip
+    table = Table("planted defect", "sample", "expected check", "reported", title="Planted defects")
+    for p in planted:
+        table.add_row(p.defect, p.sample_id, p.expected_check, "yes" if hits[p.sample_id] else "NO")
+    console.print(table)
+    console.print(f"report: {report}")
+    console.print(f"answer key: {key}")
+    console.print(f"data: {data}")
+
+
+@app.command()
 def calibrate(
     path: PathArg = None,
     fmt: FormatOpt = "png",

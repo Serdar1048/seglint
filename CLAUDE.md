@@ -7,3 +7,4 @@ Modelsiz segmentasyon veri seti linter'ı. Spec: SEGLINT_SPEC.md (önce bölüm 
 - Yeni bağımlılık ekleme (spec bölüm 2 dışında). Conventional Commits.
 - Kapsam (2026-12-02): görüntüden bağımsız maske sağlık kontrolü (mutlak + veri setine göre göreli). M001 / görüntü–maske uyumu KAPSAM DIŞI (v0.1). L001–L004 ikincil "veri seti hijyeni" modülü.
 - Python komutlarını her zaman `.venv\Scripts\python` ile çalıştır (`.venv/Scripts/python -m pytest`, `.venv/Scripts/ruff`, `.venv/Scripts/seglint`); sistem Python'unu asla kullanma, tek satırlık bir düzenleme ya da `python -` için bile. Arka planda süreç başlatırsan işin bittiğinde kapat.
+- Kontrol veya rapor değişirse `docs/sample_report.html`'i yeniden üret: `.venv/Scripts/python scripts/make_sample_report.py` (yalnızca `seglint demo` sentetik verisi).
