@@ -326,3 +326,83 @@ Realistic (30 perturbed among 300):
     to the natural spread of ISIC outlines.
   - The threshold is 10 scaled MADs.
   - The measure is taken on the 1024 px analysis grid, which smooths fine wiggles.
+
+## Final perturbation benchmark: pre-registered expectations
+
+Written and committed **before any run** of this benchmark. Nothing below may be edited after the
+results exist; results go into a separate "Results" section further down. Measurement only: no
+check, threshold or existing test expectation is changed because of it.
+
+**Design**
+- Code: `scripts/perturb_benchmark.py` (subcommands build, run, analyze), outputs in the
+  gitignored `bench_out/perturb_final/` and `bench_out/pet_final/`. seglint source as of commit
+  `a31045a` (no source change planned); the exact commit of every run is written to the result
+  files.
+- Base set: the same 300 ISIC 2018 Task 1 samples as before (selection seed 1234). Overlaps with
+  the blind test (60) and the development set (seed 9001) are reported as information.
+- Existing 9 kinds with unchanged parameters and seed 5678: shift, dilate, erode, simplify,
+  relocate, holes, specks, rough_boundary (smooth v2), wrong_mask.
+- New kinds (parameters fixed in a separate commit before any run, perturbation seed 5679):
+  empty (mask deleted), full (mask fills the image), fragment (5 / 15 / 40 pieces cut by thin
+  lines, gap about 1% of L), dilate_heavy and erode_heavy (25% / 50% of L; an erosion that removes
+  the mask is "invalid" and reported), relocate_far (150% of L, cropped at the border; empty
+  results reported as invalid). L = long side of the mask's bounding box.
+- Primary layout **realistic**: 300 samples, a fixed 30 of them (selection seed 5679) perturbed,
+  270 untouched, no sample twice. Secondary layout **paired**: 300 originals + their perturbed
+  copies (50%).
+- Configuration: v0.1 defaults (balanced, k = 3.5; G004/T003 profile only; G005 off). Leakage
+  checks L001-L004 are turned off (`--ignore L`): the paired layout contains byte-identical image
+  copies, and these checks do not judge masks. Realistic runs: `seglint calibrate` and then
+  `seglint check --config <that file> --budget 30` on the **same** dataset, as a user would.
+  Paired runs: `check` only (judging against the dataset's own statistics, which is what a
+  calibration of the same dataset freezes).
+
+**Measures** (per kind x level; realistic is primary)
+- (a) caught: share of perturbed masks with a WARNING-or-higher finding; second column: any
+  finding (INFO included).
+- (b) AUROC of perturbed vs original masks on the common ranking score (severity first, then the
+  per-check percentile suspicion of `--budget`), 95% bootstrap interval (1000 resamples).
+- (c) precision@30: share of perturbed samples among the 30 rows of `--budget 30` (chance: 10%).
+- (d) originals: WARNING+ rate and any-finding rate of the 270 untouched masks. These are flag
+  rates on ISIC, which has its own defects, not false-alarm rates.
+- (e) which check gave the top-ranked finding of each caught perturbed mask.
+- (f) ablation: empty, full, dilate_heavy, erode_heavy, relocate (100%) and relocate_far again
+  with the relative checks R001-R004 off (`--ignore L,R`).
+- (g) old defaults: the 9 existing kinds again with `--include-profile-checks --experimental`
+  (G004, T003, G005 on), to test the claim that the old shift/relocate detections came from G004.
+- Oxford-IIIT Pet, limited, one round: 300 samples (seed 1234), class 1 (pet) as a binary mask,
+  border band (class 3) and background as "no object". Kinds: holes, specks, fragment, empty,
+  full, dilate_heavy, erode_heavy, relocate_far; realistic layout only; measures (a)-(e). No
+  threshold is tuned on Pet.
+
+**Success criterion (fixed now).** For the in-scope kinds, medium and heavy levels (single-level
+kinds: that level), realistic layout: lower 95% bound of AUROC >= 0.80 means "catches"; 0.60-0.80
+means "partly"; below 0.60 means "does not catch". The WARNING+ rate of the 270 originals is
+reported next to it.
+
+**Expectations** (from the check definitions in `docs/checks.md` and the ISIC distributions
+documented there, not from running anything):
+
+| Kind | Levels | Scope | Expected | Reasoning from the definitions |
+|---|---|---|---|---|
+| empty | 1 | in | catches | T001 (empty mask) is a WARNING |
+| full | 1 | in | catches | T006 is WARNING from 99% foreground |
+| holes | 3 / 10 / 30 | in | catches at all levels | each hole of radius 1-2% of L is about 0.1% of the class area, so 3 holes pass the G003 WARNING floor of 0.2% |
+| specks | 3 | in | partly | at 1-2% of L a speck is usually larger than the G002 speck limit (1e-4 of the grid area), so it counts as an extra object: 4 objects against a median of 1 is R004 INFO, not always WARNING |
+| specks | 10 / 30 | in | catches | more than 10 objects: G001 (WARNING) |
+| fragment | 5 | in | catches | 5 objects is beyond 2k for R004 (WARNING above a factor 4 of the median count of 1) |
+| fragment | 15 / 40 | in | catches | G001 cap 10 (WARNING) |
+| dilate_heavy | 25% / 50% | in | partly at best, likely does not catch | area grows about 2.3x / 4x, but on ISIC the R001 normal range is very wide (dev set 0.14%-100%), so R001 is expected to stay quiet; dilation makes masks more convex (R003 only flags low solidity); some large lesions may reach T006 |
+| erode_heavy | 25% | in | does not catch | area shrinks about 4x, still inside the wide R001 range; erosion keeps shapes convex |
+| erode_heavy | 50% | in | partly | most masks vanish (invalid); survivors are tiny and may hit T005 or R001's low side |
+| relocate | 25% / 50% | borderline | does not catch / partly | centroid moves by a fraction of the lesion size; R002 flags only centroids outside the dataset's normal position range |
+| relocate | 100% | in | partly | the cropped mask sits near the image edge: R002 |
+| relocate_far | 150% | in | catches or partly | mask mostly cropped, centroid at the edge: R002; area shrinks |
+| shift | 2 / 5 / 10% | out | does not catch (by design) | a shifted mask is geometrically normal |
+| dilate, erode | 2 / 5 / 10% | out | does not catch (by design) | area and shape stay within the normal range |
+| simplify | 20 / 10 / 5 vertices | out | does not catch (by design) | a coarse polygon is convex, one piece, no holes |
+| rough_boundary | 0.5 / 1 / 2% | out | does not catch | G005, the only roughness check, is off by default |
+| wrong_mask | 1 | out | does not catch (by design) | another lesion's mask looks like a normal mask |
+
+Pet: the same expectations for the eight kinds, except that dilate_heavy and erode_heavy may be
+caught more often if Pet's area distribution is narrower than ISIC's (not known before the run).
