@@ -26,12 +26,12 @@ for kind in result.summary["absolute_by_kind"]:
 for f in result.findings[:3]:
     print(f.check_id, f.severity.name, f.sample_id, f.message)
 
-print(result.failed)               # True when a finding reaches fail_on ("error" by default)
-print(result.budget["summary"])    # absolute findings + the 30 most suspicious other samples
+print(result.failed)  # True when a finding reaches fail_on ("error" by default)
+print(result.budget["summary"])  # absolute findings + the 30 most suspicious other samples
 print(result.dataset_profile["border_touch"])
 
 result.write_report("demo/report_api.html")
-result.to_json("demo/results_api.json")   # same schema as `seglint check --json`
+result.to_json("demo/results_api.json")  # same schema as `seglint check --json`
 ```
 
 `check()` accepts the main options of `seglint check` as keyword arguments:
@@ -77,7 +77,7 @@ import seglint
 
 cal = seglint.calibrate("demo/data", sensitivity="balanced")
 print(cal.to_dict()["n_valid"], cal.to_dict()["k"])
-cal.write_toml("demo/seglint.toml")      # keeps your text above the generated marker
+cal.write_toml("demo/seglint.toml")  # keeps your text above the generated marker
 
 result = seglint.check("demo/data", config="demo/seglint.toml")
 print(result.dataset_normal["reference"])  # judged against the frozen statistics
