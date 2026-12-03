@@ -53,33 +53,55 @@ CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaul
 
 The header shows only the dataset's folder name unless `--report-full-path` is given.
 
+## What it finds, measured
+
+Final controlled perturbation benchmark, v0.1 defaults (seglint `ba5a682`). Base: 300 ISIC 2018
+Task 1 masks; in the primary "realistic" layout 30 of them are damaged on purpose and 270 are left
+untouched. AUROC = how well the ranking separates damaged from untouched masks (0.5 = chance);
+the interval is a 95% bootstrap interval. Details, all levels, the secondary layout and a partial
+check on Oxford-IIIT Pet: [docs/benchmarks.md](docs/benchmarks.md#final-perturbation-benchmark-results).
+
+| Damage (heaviest measured level) | Caught? | Lower 95% bound of AUROC | Main check |
+|---|---|---|---|
+| empty mask | yes | 0.95 | T001 |
+| mask filling the image | yes | 0.94 | T006 |
+| holes inside the mask | yes | 0.84-0.94 (3-30 holes) | G003 |
+| specks outside the mask | yes | 0.91-0.96 (3-30 specks) | G002, G001, R004 |
+| mask cut into 5-40 pieces | yes | 0.94-0.96 | R004, G001, G002 |
+| mask moved by 1-1.5 lesion sizes | yes | 0.82-0.94 | R002 (relative) |
+| mask moved by half a lesion size | partly | 0.68 | R002 |
+| mask grown by 25-50% of its size | no on ISIC | 0.47-0.51 | T006 on a few |
+| mask shrunk by 25% of its size | no on ISIC (partly on Pet: 0.70) | 0.42 | - |
+
+Untouched ISIC masks in the same runs: 3-4% get a WARNING, 10-20% any finding (flag rates on real
+data with its own defects, not false-alarm rates). Pet: 0-1% WARNING, 3-9% any finding.
+
 ## Known limits (by design)
 
 seglint never compares a mask with its image. Errors that make a mask wrong **only in relation to
-the image** are therefore out of scope for v0.1 (the experimental alignment check M001 is not
-part of this release):
+the image** are therefore out of scope for v0.1 (the image-mask alignment check M001 is not
+implemented):
 
 - a **shift** of an otherwise correct mask,
-- a **dilated** or **eroded** mask,
+- a **dilated** or **eroded** mask (2-10% of its size),
 - a **coarse polygon** that covers much more than the object,
-- a **wrong mask** (a mask belonging to another image).
+- a **wrong mask** (a mask belonging to another image),
+- a **smoothly roughened** boundary.
 
-Measured evidence (ISIC 2018 Task 1, one dataset; details and caveats in
-[docs/benchmarks.md](docs/benchmarks.md)). **These numbers were measured with seglint's earlier
-defaults, when G004 (border contact), T003 and G005 were still on.** Most of the shift and relocate
-detections came from G004, which is now off by default, so with the current defaults those rates
-should be lower; a re-measurement with the new defaults is planned.
+Measured in the final benchmark (v0.1 defaults, ISIC realistic): every one of these sits at
+chance, AUROC 0.42-0.50 with upper bounds of 0.58 or less. The earlier blind test (60 masks, one
+reviewer, older defaults) found no evidence that the flags separate masks a person judged
+problematic (27% vs 20%; [Blind test](docs/benchmarks.md#blind-test-kör-test-on-isic-2018-task-1)).
+The old G004 (border contact) used to raise the flag rate of shifted and dilated masks (for example
+13% -> 30% for the heaviest shift) but never their AUROC (0.44-0.55). The G005 roughness check is
+**off by default** because smooth roughening stays at chance (`--experimental` turns it on).
 
-- Blind test (60 masks, one reviewer): 8 of 30 flagged and 6 of 30 unflagged masks were labelled
-  problematic (27% vs 20%, intervals overlap): no evidence that the flags separate them.
-  Several unflagged problematic masks were coarse polygons or masks over the wrong area.
-  See [Blind test](docs/benchmarks.md#blind-test-kör-test-on-isic-2018-task-1).
-- Controlled perturbation (300 masks, damaged on purpose): at the heaviest level shift is
-  detected in 18%, dilate in 24%, wrong mask in 22% of the cases (AUROC 0.55, 0.49, 0.52, i.e.
-  about chance), whereas holes (99%, AUROC 0.99) and specks (99%, AUROC 1.00) are found.
-  Smooth boundary roughness was not detected by `G005` at any level (AUROC 0.49-0.53); the
-  G005 roughness check is therefore **off by default** (`--experimental` turns it on). See
-  [Controlled perturbation benchmark](docs/benchmarks.md#controlled-perturbation-benchmark).
+The relative checks (R001-R004) assume that defects are a minority. In a test where half of
+the dataset was damaged, they shifted their notion of "normal": with 50% image-filling masks, 192
+untouched masks got an "area extreme" WARNING. Large heavy dilation or erosion is not caught on
+ISIC, because lesion sizes vary too much there for an area to be extreme. The `--budget` list ranks
+rare findings first, so a defect present in 10% of the masks fills only 63-73% of a 30-row list
+even when every case is flagged.
 
 Other limits: relative checks need enough samples (50 in total, 30 per class; otherwise they are
 skipped with a notice, or use calibrated reference statistics); a dataset made of many different

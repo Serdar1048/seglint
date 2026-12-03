@@ -1130,6 +1130,30 @@ JSON additions: `dataset_normal` (k, k source, sensitivity, budget, reference, p
 class: n, median, scaled MAD, normal range, percentiles), `config.provenance`, `budget`; absolute
 findings of T005, T006, G001-G003 carry `threshold` (and `warn_threshold`).
 
+# Evidence status per check (final perturbation benchmark, v0.1 defaults)
+
+From the final controlled perturbation benchmark (`docs/benchmarks.md`, "Final perturbation
+benchmark: results"; seglint `ba5a682`, ISIC realistic layout: 30 perturbed among 300; Pet: pet
+class as a binary mask). "Top check" = the check whose finding ranked a caught perturbed mask
+highest. Synthetic accuracy is in the per-check sections above.
+
+| Check | Default | Evidence status | Basis |
+|---|---|---|---|
+| S001-S008 | on | synthetic only | not perturbed in this benchmark |
+| T001 empty | on | **measured, strong** | `empty`: 30/30 WARNING on ISIC and on Pet, AUROC 0.97 / 0.99 |
+| T005 near-empty | on | not directly measured | no near-empty perturbation; appears on a few eroded masks |
+| T006 full image | on | **measured, strong** | `full`: 30/30 WARNING on ISIC and Pet; also the hits of `dilate_heavy_50` |
+| G001 fragments | on | **measured, strong** | top check of specks 10/30 and fragment 15 (with G002) |
+| G002 speckles | on | **measured, strong** | top check of specks and fragments; ISIC originals rarely flagged |
+| G003 small holes | on | **measured, strong** | `holes`: 73% / 87% / 97% WARNING, AUROC 0.91-0.98 |
+| G004 border, T003 resolution | off (profile) | measured: no ranking value | old defaults raise the flag rate of shifted/dilated masks (13% -> 30%) but not their AUROC (0.44-0.55) |
+| G005 jagged boundary | off (experimental) | measured: chance | smooth `rough_boundary` AUROC 0.46-0.48 (v0.1), earlier 0.49-0.53 |
+| R001 area fraction | on | measured: weak on ISIC, partly on Pet | heavy dilation/erosion not caught on ISIC (wide size range); Pet `erode_heavy_25` AUROC 0.81, R001 top check in 8 of 13 |
+| R002 position | on | **measured, strong for relocation** | `relocate_heavy` 0.89, `relocate_far` 0.96; with R off both fall to 0.50 (ablation) |
+| R003 shape | on | rarely decisive | top check in at most 3 caught masks per variant |
+| R004 object count | on | **measured** | top check of `specks_light` (17/30) and `fragment_light` (25/30); INFO only for 4-6 objects |
+| L001-L004 | on | not measured here | turned off in this benchmark (copies of the same image); see the leakage sections |
+
 # Known limitations (per check)
 
 Read every finding as *suspicious*. **ISIC rates in this catalog are flag rates** (share of masks
