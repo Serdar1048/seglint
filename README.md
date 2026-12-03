@@ -67,8 +67,9 @@ seglint check data/ --explain-config         # every effective setting and where
 Other inputs: `--mask-suffix _segmentation`, `--binary` (0/255 masks), `--format coco
 --coco-json FILE`, `--workers N`, `--select/--ignore IDS`. Exit code: 1 when a finding reaches
 `--fail-on` (default `error`), 2 on usage or input errors, 0 otherwise. If the reader of the
-output stops early (`seglint check data/ | head -1`), seglint stops quietly with exit code 1;
-the report and JSON files are written before anything is printed.
+output stops early (`seglint check data/ | head -1`), seglint stops quietly with exit code 141
+(128 + SIGPIPE, the usual Unix code for a closed pipe; 1 is kept for findings). The report and
+JSON files are written before anything is printed.
 
 ## What it checks
 

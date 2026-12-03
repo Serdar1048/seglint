@@ -34,7 +34,7 @@ def test_closed_stdout_exits_quietly_and_files_are_written(demo_root, tmp_path):
     code, err = _run_with_closed_stdout(
         ["check", str(demo_root), "--report", str(report), "--json", str(js)]
     )
-    assert code == 1, err
+    assert code == 141, err  # 128 + SIGPIPE; 1 stays reserved for findings
     assert "Traceback" not in err and "Exception ignored" not in err, err
     assert "Errno" not in err and "BrokenPipe" not in err, err
     assert report.is_file() and report.stat().st_size > 0

@@ -28,7 +28,8 @@ First public release. It includes the changes labelled v0.1.1, v0.1.1b and v0.1.
 - **`seglint check`** for PNG folders and COCO JSON, with:
   - `--select` / `--ignore` and `--workers`;
   - `--fail-on`; the exit codes are 0, 1 (a finding reaches `--fail-on`) and 2 (usage or input
-    error).
+    error). If the reader of the output closes the pipe early (`| head -1`), seglint stops quietly
+    with 141 (128 + SIGPIPE), after the report and JSON files are written.
 - **Review list:**
   - `--sensitivity strict|balanced|relaxed` (k = 2.5 / 3.5 / 5.0).
   - `--budget N`: all absolute findings plus the N most suspicious uncertain samples. Absolute

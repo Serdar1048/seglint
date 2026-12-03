@@ -64,6 +64,9 @@ def main(
     """A health check for segmentation masks that never needs a model or the images' content."""
 
 
+PIPE_CLOSED_EXIT = 141  # 128 + SIGPIPE (13)
+
+
 def _stdout_pipe_closed(exc: OSError) -> bool:
     """True when `exc` comes from writing to a stdout whose reader went away.
 
@@ -86,8 +89,9 @@ def run() -> None:
     """Console entry point: the Typer app, plus a quiet exit when stdout is closed early.
 
     Follows the BrokenPipeError pattern of the Python docs (signal module): stdout is pointed
-    at os.devnull so that the interpreter's final flush does not fail again, and the process
-    exits with code 1, because the command was cut short.
+    at os.devnull so that the interpreter's final flush does not fail again. The exit code is
+    PIPE_CLOSED_EXIT (141 = 128 + SIGPIPE 13, the usual Unix code for a closed pipe), not 1,
+    which already means "a finding reached --fail-on".
     """
     try:
         app()
@@ -96,7 +100,7 @@ def run() -> None:
             raise
         devnull = os.open(os.devnull, os.O_WRONLY)
         os.dup2(devnull, sys.stdout.fileno())
-        sys.exit(1)
+        sys.exit(PIPE_CLOSED_EXIT)
 
 
 @app.command()
