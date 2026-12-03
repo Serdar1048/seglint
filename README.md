@@ -107,9 +107,10 @@ The old G004 (border contact) used to raise the flag rate of shifted and dilated
 **Relative checks assume that defects are a minority.** In the pre-registered test, half of a
 dataset was damaged (50% image-filling masks). The relative checks shifted their notion of
 "normal", and 192 untouched masks got an "area extreme" WARNING.
-- **Majority notice (v0.1.1, post hoc).** When one relative check flags more than 20% of the
-  samples (`majority_warn_fraction`), the CLI, the JSON (`warnings`) and the top of the report say
-  that this dataset's "normal" may be different or that a defect may be in the majority.
+- **Majority notice (v0.1.1, post hoc), an extra safeguard, not a detection feature.** When one
+  relative check flags more than 20% of the samples (`majority_warn_fraction`), the CLI, the JSON
+  (`warnings`) and the top of the report say that this dataset's "normal" may be different or
+  that a defect may be in the majority.
   - It is a notice only: findings and exit code do not change.
   - It is not shown when the relative checks are skipped (fewer than 50 samples).
   - In the re-run it fired in 3 of 35 half-damaged runs, but not in the image-filling case that

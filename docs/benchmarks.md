@@ -822,3 +822,113 @@ analysis code reproduces the published v0.1 numbers exactly.
   0-1% / 3-9%.
 - **Everything else:** all other AUROCs are identical or identical at two decimals. Exception:
   paired `relocate_heavy`, where only the lower bound moved by 0.01.
+
+## Post-hoc changes (v0.1.1b): NOT part of the pre-registered test
+
+> **Label: outside the pre-registered test.** A second post-hoc change, made after the v0.1.1
+> re-run. The pre-registration, the v0.1 results and the v0.1.1 section above are unchanged.
+
+**Change** (`22a534f`): G001 and the fixed WARNING floors of G002 and G003 moved from "absolute"
+(never cut by `--budget`) to "uncertain" (limited by the budget, ranked with the relative checks).
+Their findings, severities and effect on the exit code are unchanged; only the budget group
+differs.
+
+**Rationale (criterion: definite defect or heuristic threshold?):**
+- **Absolute:** an objective, definite defect that is not open to interpretation. These are file
+  and structure errors (S001-S008), an empty mask (T001), a near-empty mask (T005) and a mask
+  filling the image (T006).
+- **Uncertain:** the thresholds of G001-G003 are fixed but heuristic.
+  - G001: "more than 10 parts" is the spec's default cap.
+  - G003: the 0.2% hole-share floor was chosen on ISIC, where about 12% of the untouched masks
+    get G003.
+- **Measured consequence in v0.1.1:** with G001-G003 counted as absolute, the ISIC budget list
+  grew from 30 to 69 rows and its precision fell from 73% to 43%.
+
+**Re-run:** ISIC realistic (35 variants), Pet realistic (16), the ISIC development set (300
+samples, seed 9001). Same datasets and seeds. Code `22a534f` for v0.1.1b; for the development
+set the v0.1 (`ba5a682`) and v0.1.1 (`fca47ec`) code was run from temporary checkouts.
+- **Verified unchanged** from v0.1.1 for every variant: AUROC and its interval, caught rates, and
+  the WARNING+ and any-finding rates of the untouched masks.
+- **What changed:** only the composition of the budget list.
+
+#### ISIC realistic (300 samples, 30 perturbed)
+
+| Kind | List length v0.1 / v0.1.1 / v0.1.1b | Absolute rows v0.1.1 / v0.1.1b | Precision of the list v0.1 / v0.1.1 / v0.1.1b | Perturbed masks in the list v0.1 / v0.1.1 / v0.1.1b |
+|---|---|---|---|---|
+| shift_light | 30 / 40 / 31 | 10 / 1 | 3% / 5% / 3% | 3% / 7% / 3% |
+| shift_medium | 30 / 39 / 31 | 9 / 1 | 3% / 3% / 3% | 3% / 3% / 3% |
+| shift_heavy | 30 / 40 / 31 | 10 / 1 | 10% / 8% / 10% | 10% / 10% / 10% |
+| dilate_light | 30 / 40 / 32 | 10 / 2 | 3% / 5% / 6% | 3% / 7% / 7% |
+| dilate_medium | 30 / 40 / 32 | 10 / 2 | 3% / 5% / 6% | 3% / 7% / 7% |
+| dilate_heavy | 30 / 40 / 32 | 10 / 2 | 3% / 5% / 6% | 3% / 7% / 7% |
+| erode_light | 30 / 40 / 31 | 10 / 1 | 7% / 8% / 6% | 7% / 10% / 7% |
+| erode_medium | 30 / 39 / 31 | 9 / 1 | 3% / 5% / 3% | 3% / 7% / 3% |
+| erode_heavy | 30 / 39 / 31 | 9 / 1 | 7% / 5% / 6% | 7% / 7% / 7% |
+| simplify_light | 30 / 40 / 32 | 10 / 2 | 3% / 5% / 6% | 3% / 7% / 7% |
+| simplify_medium | 30 / 40 / 32 | 10 / 2 | 3% / 5% / 6% | 3% / 7% / 7% |
+| simplify_heavy | 30 / 39 / 31 | 9 / 1 | 3% / 3% / 3% | 3% / 3% / 3% |
+| relocate_light | 30 / 39 / 31 | 9 / 1 | 13% / 18% / 13% | 13% / 23% / 13% |
+| relocate_medium | 30 / 40 / 31 | 10 / 1 | 40% / 38% / 42% | 40% / 50% / 43% |
+| relocate_heavy | 30 / 41 / 32 | 11 / 2 | 57% / 46% / 53% | 63% / 70% / 63% |
+| holes_light | 30 / 61 / 31 | 31 / 1 | 73% / 44% / 71% | 73% / 90% / 73% |
+| holes_medium | 30 / 65 / 31 | 35 / 1 | 83% / 42% / 81% | 83% / 90% / 83% |
+| holes_heavy | 30 / 68 / 31 | 38 / 1 | 87% / 43% / 84% | 87% / 97% / 87% |
+| specks_light | 30 / 52 / 32 | 22 / 2 | 43% / 56% / 41% | 43% / 97% / 43% |
+| specks_medium | 30 / 66 / 32 | 36 / 2 | 73% / 45% / 72% | 73% / 100% / 77% |
+| specks_heavy | 30 / 69 / 32 | 39 / 2 | 73% / 43% / 72% | 73% / 100% / 77% |
+| rough_boundary_light | 30 / 42 / 32 | 12 / 2 | 10% / 10% / 9% | 10% / 13% / 10% |
+| rough_boundary_medium | 30 / 40 / 31 | 10 / 1 | 7% / 8% / 6% | 7% / 10% / 7% |
+| rough_boundary_heavy | 30 / 41 / 32 | 11 / 2 | 7% / 7% / 9% | 7% / 10% / 10% |
+| wrong_mask | 30 / 41 / 31 | 11 / 1 | 10% / 12% / 13% | 10% / 17% / 13% |
+| empty | 30 / 69 / 61 | 39 / 31 | 73% / 43% / 49% | 73% / 100% / 100% |
+| full | 30 / 69 / 61 | 39 / 31 | 63% / 43% / 49% | 63% / 100% / 100% |
+| fragment_light | 30 / 43 / 31 | 13 / 1 | 73% / 63% / 71% | 73% / 90% / 73% |
+| fragment_medium | 30 / 69 / 31 | 39 / 1 | 73% / 43% / 71% | 73% / 100% / 73% |
+| fragment_heavy | 30 / 69 / 31 | 39 / 1 | 73% / 43% / 71% | 73% / 100% / 73% |
+| dilate_heavy_25 | 30 / 46 / 38 | 16 / 8 | 23% / 17% / 21% | 23% / 27% / 27% |
+| dilate_heavy_50 | 30 / 49 / 41 | 19 / 11 | 33% / 22% / 27% | 33% / 37% / 37% |
+| erode_heavy_25 | 30 / 39 / 31 | 9 / 1 | 13% / 10% / 13% | 13% / 13% / 13% |
+| erode_heavy_50 | 30 / 40 / 32 | 10 / 2 | 0% / 0% / 0% | - / - / - |
+| relocate_far | 30 / 40 / 32 | 10 / 2 | 47% / 35% / 44% | 82% / 82% / 82% |
+
+#### Pet realistic (300 samples, 30 perturbed)
+
+| Kind | List length v0.1 / v0.1.1 / v0.1.1b | Absolute rows v0.1.1 / v0.1.1b | Precision of the list v0.1 / v0.1.1 / v0.1.1b | Perturbed masks in the list v0.1 / v0.1.1 / v0.1.1b |
+|---|---|---|---|---|
+| holes_light | 30 / 50 / 30 | 20 / 0 | 63% / 54% / 63% | 63% / 90% / 63% |
+| holes_medium | 30 / 57 / 30 | 27 / 0 | 87% / 51% / 87% | 87% / 97% / 87% |
+| holes_heavy | 30 / 60 / 30 | 30 / 0 | 93% / 50% / 93% | 93% / 100% / 93% |
+| specks_light | 30 / 31 / 30 | 1 / 0 | 67% / 68% / 67% | 67% / 70% / 67% |
+| specks_medium | 30 / 55 / 30 | 25 / 0 | 80% / 55% / 80% | 80% / 100% / 80% |
+| specks_heavy | 30 / 61 / 30 | 31 / 0 | 97% / 49% / 97% | 97% / 100% / 97% |
+| empty | 30 / 61 / 60 | 31 / 30 | 90% / 49% / 50% | 90% / 100% / 100% |
+| full | 30 / 61 / 60 | 31 / 30 | 90% / 49% / 50% | 90% / 100% / 100% |
+| fragment_light | 30 / 31 / 30 | 1 / 0 | 73% / 74% / 73% | 73% / 77% / 73% |
+| fragment_medium | 30 / 61 / 30 | 31 / 0 | 97% / 49% / 97% | 97% / 100% / 97% |
+| fragment_heavy | 30 / 61 / 30 | 31 / 0 | 97% / 49% / 97% | 97% / 100% / 97% |
+| dilate_heavy_25 | 30 / 36 / 35 | 6 / 5 | 17% / 19% / 20% | 17% / 23% / 23% |
+| dilate_heavy_50 | 30 / 51 / 50 | 21 / 20 | 57% / 41% / 42% | 57% / 70% / 70% |
+| erode_heavy_25 | 30 / 32 / 31 | 2 / 1 | 43% / 34% / 35% | 68% / 58% / 58% |
+| erode_heavy_50 | 30 / 31 / 30 | 1 / 0 | 0% / 0% / 0% | - / - / - |
+| relocate_far | 30 / 31 / 30 | 1 / 0 | 13% / 13% / 13% | 100% / 100% / 100% |
+
+#### ISIC development set (300 samples, seed 9001, no perturbation)
+
+| Version | List length | Absolute rows | Budget rows |
+|---|---|---|---|
+| v0.1 | 30 | 0 | 30 |
+| v0.1.1 | 38 | 8 | 30 |
+| v0.1.1b | 30 | 0 | 30 |
+**Reading (measured):**
+- **Empty and image-filling masks stay fully visible.** 100% on ISIC and Pet. The list shrinks
+  from 69 to 61 rows on ISIC (31 absolute + 30), and its precision rises from 43% to 49%.
+- **Other kinds return to v0.1-like lists.** For every other kind the list is back to 30-32 rows
+  on ISIC (30-35 on Pet; up to 41 / 50 for heavy dilation, whose T006 hits stay absolute). On the
+  development set the list is 30 rows again, as in v0.1 (v0.1.1: 38).
+- **Expected consequence:** holes, specks and fragments are limited by the budget again. Their
+  visibility in the list returns from 90-100% (v0.1.1) to the v0.1 values, 73-87% on ISIC, 63-97%
+  on Pet. Every such mask is still reported as a WARNING finding; only the 30-row review list cuts
+  them.
+- **Accepted cost (v0.1.1, logit):** the logit scale of R001 slightly lowered Pet
+  `erode_heavy_25` (AUROC 0.81 -> 0.76; the 95% intervals overlap). This is an accepted cost of
+  keeping the R001 normal range inside 0-100%.
