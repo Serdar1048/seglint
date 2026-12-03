@@ -47,8 +47,8 @@ CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaul
   below a multiple of the threshold (it can only tighten: findings under the current threshold are
   not in the file);
 - with `--budget N`, every absolute finding (never cut: S001-S008, T001, T005, T006) plus the N
-  most suspicious uncertain samples (relative checks and heuristic fixed thresholds such as G001-G003), below-threshold rows marked, and counts of the absolute findings by
-  kind;
+  most suspicious uncertain samples (relative checks and the heuristic fixed thresholds of
+  G001-G003), below-threshold rows marked, and counts of the absolute findings by kind;
 - `--review-checks G002,G003` adds a merged "samples to verify by hand" list (top 30 by
   default, `--review-limit N` or `--review-all`); `--export-examples DIR` writes the same panels as
   PNG; the config provenance (value and source) is in a collapsible section.
@@ -128,8 +128,10 @@ the N most suspicious uncertain samples".
   (near-empty), T006 (fills the image).
 - **Uncertain** covers the relative checks and also G001-G003, whose thresholds are fixed but
   heuristic (v0.1.1b). The budget limits these. Their severity and the exit code are unchanged.
-- Before v0.1.1, a defect present in 10% of the masks filled only 63-73% of a 30-row list. Now
-  every perturbed empty or image-filling mask is in the list; numbers in
+- Before v0.1.1, a defect present in 10% of the masks filled only 63-73% of a 30-row list. In
+  the v0.1.1b re-run (post hoc, same data) every perturbed empty or image-filling mask is in the
+  list (ISIC: 61 rows, 31 absolute + 30). For the other kinds the list stays at 30-32 rows (v0.1.1
+  had up to 69). Numbers in
   [docs/benchmarks.md](docs/benchmarks.md#post-hoc-changes-v011b-not-part-of-the-pre-registered-test).
 
 Other limits: relative checks need enough samples (50 in total, 30 per class; otherwise they are
