@@ -254,3 +254,29 @@ def test_existing_kinds_keep_their_variant_index_and_names():
         "empty", "full", "fragment_light", "fragment_medium", "fragment_heavy",
         "dilate_heavy_25", "dilate_heavy_50", "erode_heavy_25", "erode_heavy_50", "relocate_far",
     ]  # fmt: skip
+
+
+def test_final_verdict_thresholds_match_the_preregistration():
+    assert pb._verdict(0.80) == "catches"
+    assert pb._verdict(0.79) == "partly" and pb._verdict(0.60) == "partly"
+    assert pb._verdict(0.59) == "does not catch"
+
+
+def test_final_sample_scores_rank_severity_first_over_all_samples():
+    def iss(cid, sid, sev, score):
+        return {"check_id": cid, "severity": sev, "sample_id": sid, "message": "", "score": score}
+
+    issues = [
+        iss("G003", "a", "INFO", 0.9),
+        iss("G003", "b", "INFO", 0.1),
+        iss("T001", "c", "WARNING", 0.01),
+        iss("L002", "d", "WARNING", 1.0),  # not scored: dataset hygiene
+        iss("R000", "e", "INFO", 0.0),  # not scored: notice
+    ]
+    universe = ["a", "b", "c", "d", "e", "f", "g", "h"]
+    sc = pb._sample_scores(issues, universe)
+    assert set(sc) == {"a", "b", "c"}
+    assert sc["c"][0] > sc["a"][0] > sc["b"][0]  # WARNING beats any INFO; then percentile
+    assert sc["c"][1:] == (1, "T001") and sc["a"][1:] == (0, "G003")
+    # percentile over all 8 samples: 'a' is the top G003 score -> (7 + 0.5) / 8
+    assert abs(sc["a"][0] - (1 + 7.5 / 8)) < 1e-9

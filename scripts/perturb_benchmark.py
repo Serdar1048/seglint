@@ -777,6 +777,263 @@ def _plots(results: list[dict], plot_dir: Path) -> None:
         plt.close(fig)
 
 
+# --------------------------------------------------------------------------- final benchmark
+# Expectations as pre-registered in docs/benchmarks.md ("Final perturbation benchmark:
+# pre-registered expectations"), commit da9a976. Values: sets of acceptable verdicts.
+PREREG: dict[str, tuple[str, set[str]]] = {
+    "empty": ("in", {"catches"}),
+    "full": ("in", {"catches"}),
+    **{f"holes_{lv}": ("in", {"catches"}) for lv in LEVELS},
+    "specks_light": ("in", {"partly"}),
+    "specks_medium": ("in", {"catches"}),
+    "specks_heavy": ("in", {"catches"}),
+    **{f"fragment_{lv}": ("in", {"catches"}) for lv in LEVELS},
+    "dilate_heavy_25": ("in", {"partly", "does not catch"}),
+    "dilate_heavy_50": ("in", {"partly", "does not catch"}),
+    "erode_heavy_25": ("in", {"does not catch"}),
+    "erode_heavy_50": ("in", {"partly"}),
+    "relocate_light": ("borderline", {"does not catch"}),
+    "relocate_medium": ("borderline", {"partly"}),
+    "relocate_heavy": ("in", {"partly"}),
+    "relocate_far": ("in", {"catches", "partly"}),
+    **{f"{k}_{lv}": ("out", {"does not catch"})
+       for k in ("shift", "dilate", "erode", "simplify", "rough_boundary") for lv in LEVELS},
+    "wrong_mask": ("out", {"does not catch"}),
+}  # fmt: skip
+SEV_ORDER = {"INFO": 0, "WARNING": 1, "ERROR": 2}
+NOT_SCORED = {"R000", "L001", "L002", "L003", "L004"}
+
+
+def binarize(args: argparse.Namespace) -> None:
+    """Write class `--class` of every mask as a 0/255 binary mask, images as hard links."""
+    from PIL import Image
+
+    from seglint.loaders.png_masks import is_junk_name
+
+    images, masks, out = Path(args.images), Path(args.masks), Path(args.out)
+    (out / "images").mkdir(parents=True, exist_ok=True)
+    (out / "masks").mkdir(parents=True, exist_ok=True)
+    img_of = {q.stem: q for q in images.iterdir() if q.is_file() and not is_junk_name(q.name)
+              and q.suffix.lower() in (".jpg", ".jpeg", ".png")}  # fmt: skip
+    n = skipped = 0
+    for m in sorted(masks.iterdir()):
+        if not m.is_file() or is_junk_name(m.name) or m.suffix.lower() != ".png":
+            continue
+        stem = m.stem[: -len(args.mask_suffix)] if args.mask_suffix else m.stem
+        if stem not in img_of:
+            skipped += 1
+            continue
+        arr = np.asarray(Image.open(m))
+        cv2.imwrite(str(out / "masks" / f"{stem}.png"), (arr == args.cls).astype(np.uint8) * 255)
+        _link(img_of[stem], out / "images" / img_of[stem].name)
+        n += 1
+    print(f"binarized {n} masks (class {args.cls} -> 255, everything else 0); "
+          f"{skipped} masks without an image skipped")  # fmt: skip
+
+
+def run_final(args: argparse.Namespace) -> None:
+    """calibrate (realistic) + check --budget 30 on every selected dataset, several in parallel."""
+    import shlex
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    out = Path(args.out)
+    sel = json.loads((out / "selection.json").read_text(encoding="utf-8"))
+    realistic = args.layout == "realistic"
+    dsets = out / ("datasets_realistic" if realistic else "datasets")
+    runs = out / f"runs_final_{args.layout}_{args.tag}"
+    runs.mkdir(parents=True, exist_ok=True)
+    names = [n for n in (_variant_name(k, i) for k, i in _selected(args.only))
+             if n in sel["variants"]]  # fmt: skip
+    extra = shlex.split(args.extra) if args.extra else []
+    base = [sys.executable, "-c", "from seglint.cli import app; app()"]
+    from seglint import __version__
+
+    meta = {
+        "commit": _git("rev-parse", "HEAD"),
+        "src_dirty": bool(_git("status", "--porcelain", "--", "src")),
+        "seglint_version": __version__, "python": sys.version.split()[0],
+        "layout": args.layout, "tag": args.tag, "ignore": args.ignore, "extra": extra,
+        "calibrate": realistic and not args.no_calibrate, "workers": args.workers,
+        "jobs": args.jobs, "runs": {},
+    }  # fmt: skip
+
+    def show(cmd: list[str]) -> str:
+        return " ".join(["seglint", *cmd[3:]])
+
+    def one(name: str) -> tuple[str, dict]:
+        d = dsets / name
+        common = ["--images", str(d / "images"), "--masks", str(d / "masks"),
+                  "--mask-suffix", sel["mask_suffix"], "--binary",
+                  "--workers", str(args.workers)]  # fmt: skip
+        cmds, t0 = [], time.time()
+        cfg = None
+        if meta["calibrate"]:
+            cfg = runs / f"{name}.toml"
+            c = [*base, "calibrate", *common, "-o", str(cfg), "--force"]
+            cmds.append(show(c))
+            r = subprocess.run(c, capture_output=True, text=True, check=False)
+            if r.returncode != 0:
+                raise SystemExit(f"{name}: calibrate exit {r.returncode}\n{r.stderr[-2000:]}")
+        c = [*base, "check", *common, "--ignore", args.ignore, "--budget", "30",
+             "--json", str(runs / f"{name}.json"), "--quiet",
+             *(["--config", str(cfg)] if cfg else []), *extra]  # fmt: skip
+        cmds.append(show(c))
+        r = subprocess.run(c, capture_output=True, text=True, check=False)
+        if r.returncode not in (0, 1):
+            raise SystemExit(f"{name}: check exit {r.returncode}\n{r.stderr[-2000:]}")
+        return name, {"seconds": round(time.time() - t0, 1), "exit": r.returncode,
+                      "commands": cmds}  # fmt: skip
+
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=args.jobs) as ex:
+        futs = [ex.submit(one, n) for n in names]
+        for k, f in enumerate(as_completed(futs), 1):
+            name, info = f.result()
+            meta["runs"][name] = info
+            print(f"[{k}/{len(names)}] {name}: {info['seconds']} s", flush=True)
+    meta["total_seconds"] = round(time.time() - t0, 1)
+    (runs / "run_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+
+def _sample_scores(issues: list[dict], universe: list[str]) -> dict[str, tuple[float, int, str]]:
+    """sample id -> (ranking score, max severity order, top check). Ranking score = severity
+    order + 1 + percentile suspicion (as in --budget), so it orders samples like the budget."""
+    from seglint.models import Issue, Severity
+    from seglint.review import suspicion_scores
+
+    use = [Issue(i["check_id"], Severity[i["severity"]], i["sample_id"], i.get("split"),
+                 i["message"], float(i["score"]), i.get("data") or {})
+           for i in issues if i["check_id"] not in NOT_SCORED]  # fmt: skip
+    pct = suspicion_scores(universe, use)  # percentiles over ALL scanned samples, as --budget
+    best: dict[str, tuple[float, int, str]] = {}
+    for i in use:
+        sev = SEV_ORDER[i.severity.name]
+        key = (sev, pct[i.sample_id][i.check_id])
+        cur = best.get(i.sample_id)
+        if cur is None or key > (cur[1], cur[0] - cur[1] - 1):
+            best[i.sample_id] = (sev + 1 + pct[i.sample_id][i.check_id], sev, i.check_id)
+    return best
+
+
+def _verdict(lo: float) -> str:
+    return "catches" if lo >= 0.80 else ("partly" if lo >= 0.60 else "does not catch")
+
+
+def analyze_final(args: argparse.Namespace) -> None:
+    out = Path(args.out)
+    sel = json.loads((out / "selection.json").read_text(encoding="utf-8"))
+    realistic = args.layout == "realistic"
+    runs = out / f"runs_final_{args.layout}_{args.tag}"
+    meta = json.loads((runs / "run_meta.json").read_text(encoding="utf-8"))
+    with open(out / "perturbations.csv", encoding="utf-8") as f:
+        valid = {(r["variant"], r["sample"]): r["valid"] == "True" for r in csv.DictReader(f)}
+    ids = sel["samples"]
+    chosen = set(sel["realistic_perturbed"]) if realistic else set(ids)
+    results = []
+    for vi, name in enumerate(n for n in sel["variants"] if (runs / f"{n}.json").exists()):
+        data = json.loads((runs / f"{name}.json").read_text(encoding="utf-8"))
+        good = [s for s in ids if s in chosen and valid[(name, s)]]
+        universe = list(ids) if realistic else [*ids, *(PREFIX + s for s in good)]
+        sc = _sample_scores(data["issues"], universe)
+        pos_ids = good if realistic else [PREFIX + s for s in good]
+        neg_ids = [s for s in ids if s not in chosen] if realistic else list(ids)
+        pos = np.array([sc.get(s, (0.0, -1, ""))[0] for s in pos_ids])
+        neg = np.array([sc.get(s, (0.0, -1, ""))[0] for s in neg_ids])
+        n = len(pos_ids)
+        warn = lambda xs, sc=sc: sum(sc.get(s, (0, -1, ""))[1] >= 1 for s in xs)  # noqa: E731
+        anyf = lambda xs, sc=sc: sum(s in sc for s in xs)  # noqa: E731
+        lo, hi = bootstrap_auroc(pos, neg, BOOTSTRAP_SEED + 300 + vi) if n else (np.nan,) * 2
+        a = auroc(pos, neg) if n else float("nan")
+        top: dict[str, int] = {}
+        for s in pos_ids:
+            if s in sc:
+                top[sc[s][2]] = top.get(sc[s][2], 0) + 1
+        rows = (data.get("budget") or {}).get("rows", [])
+        pos_set = set(pos_ids)
+        prec30 = sum(r["sample_id"] in pos_set for r in rows) / len(rows) if rows else None
+        scope, expected = PREREG.get(name, ("?", set()))
+        verdict = _verdict(lo) if n else "n/a"
+        results.append({
+            "variant": name, "scope": scope, "n_perturbed": n,
+            "n_invalid": sum(1 for s in ids if s in chosen and not valid[(name, s)]),
+            "n_original": len(neg_ids),
+            "caught_warning": warn(pos_ids) / n if n else None,
+            "caught_any": anyf(pos_ids) / n if n else None,
+            "auroc": a, "auroc_ci95": [float(lo), float(hi)], "verdict": verdict,
+            "expected": sorted(expected), "held": verdict in expected,
+            "precision_at_30": prec30,
+            "originals_warning": warn(neg_ids) / len(neg_ids),
+            "originals_any": anyf(neg_ids) / len(neg_ids),
+            "top_check": dict(sorted(top.items(), key=lambda kv: -kv[1])),
+            "commit": meta["commit"],
+        })  # fmt: skip
+    summary = {k: meta[k] for k in ("commit", "src_dirty", "seglint_version", "layout", "tag",
+                                    "ignore", "extra", "calibrate")}  # fmt: skip
+    summary.update(n_samples=len(ids), bootstrap={"n": N_BOOT, "seed_base": BOOTSTRAP_SEED + 300},
+                   example_commands=next(iter(meta["runs"].values()))["commands"],
+                   results=results)  # fmt: skip
+    stem = f"results_final_{args.layout}_{args.tag}"
+    (out / f"{stem}.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    lines = [
+        "| Perturbation | Scope | Pert. (invalid) | WARNING+ | Any | AUROC [95% CI] | Verdict "
+        "| Expected | Held | P@30 | Top check (caught) |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in results:
+        lo, hi = r["auroc_ci95"]
+        top = ", ".join(f"{c} {k}" for c, k in r["top_check"].items()) or "-"
+        lines.append(
+            f"| {r['variant']} | {r['scope']} | {r['n_perturbed']} ({r['n_invalid']}) "
+            f"| {_pct(r['caught_warning'])} | {_pct(r['caught_any'])} "
+            f"| {r['auroc']:.2f} [{lo:.2f}, {hi:.2f}] | {r['verdict']} "
+            f"| {' / '.join(r['expected'])} | {'yes' if r['held'] else '**no**'} "
+            f"| {_pct(r['precision_at_30'])} | {top} |"
+        )
+    o = results[0] if results else None
+    if o:
+        lines.append("")
+        lines.append(f"Originals (n = {o['n_original']}): WARNING+ "
+                     f"{_pct(min(r['originals_warning'] for r in results))}-"
+                     f"{_pct(max(r['originals_warning'] for r in results))}, any finding "
+                     f"{_pct(min(r['originals_any'] for r in results))}-"
+                     f"{_pct(max(r['originals_any'] for r in results))} across runs.")  # fmt: skip
+    (out / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    if args.plots:
+        _final_plot(results, Path(args.plots), args.plot_name or f"{stem}.png", args.plot_title)
+
+
+def _final_plot(results: list[dict], plot_dir: Path, name: str, title: str | None) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plot_dir.mkdir(parents=True, exist_ok=True)
+    rs = [r for r in results if r["n_perturbed"]]
+    colors = {"in": "#1f77b4", "borderline": "#9467bd", "out": "#7f7f7f"}
+    fig, ax = plt.subplots(figsize=(7.5, 0.28 * len(rs) + 1.2), dpi=120)
+    y = np.arange(len(rs))[::-1]
+    for yy, r in zip(y, rs, strict=True):
+        lo, hi = r["auroc_ci95"]
+        c = colors.get(r["scope"], "black")
+        ax.plot([lo, hi], [yy, yy], color=c, linewidth=2)
+        ax.plot(r["auroc"], yy, "o", color=c)
+    for x, ls in ((0.5, ":"), (0.6, "--"), (0.8, "--")):
+        ax.axvline(x, color="grey", linestyle=ls, linewidth=0.8)
+    ax.set_yticks(y, [r["variant"] for r in rs], fontsize=7)
+    ax.set_xlim(0, 1.02)
+    ax.set_xlabel("AUROC, perturbed vs original (95% bootstrap interval)")
+    handles = [plt.Line2D([], [], color=c, marker="o", label=k) for k, c in colors.items()]
+    ax.legend(handles=handles, title="scope", fontsize=7, loc="lower left")
+    if title:
+        ax.set_title(title, fontsize=9)
+    ax.grid(axis="x", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(plot_dir / name)
+    plt.close(fig)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -801,8 +1058,32 @@ def main() -> None:
     a.add_argument("--only", help="comma-separated perturbation kinds (default: all)")
     a.add_argument("--tag", help="suffix for the result files")
     a.add_argument("--plots", help="directory for the PNG plots")
+    bz = sub.add_parser("binarize")
+    bz.add_argument("--images", required=True)
+    bz.add_argument("--masks", required=True)
+    bz.add_argument("--mask-suffix", default="")
+    bz.add_argument("--class", dest="cls", type=int, required=True)
+    bz.add_argument("--out", required=True)
+    rf = sub.add_parser("run-final")
+    rf.add_argument("--out", required=True)
+    rf.add_argument("--layout", choices=["realistic", "paired"], default="realistic")
+    rf.add_argument("--only", help="comma-separated perturbation kinds (default: all)")
+    rf.add_argument("--tag", default="default")
+    rf.add_argument("--ignore", default="L", help="check ids passed to --ignore")
+    rf.add_argument("--extra", help="extra check flags, e.g. '--experimental'")
+    rf.add_argument("--no-calibrate", action="store_true")
+    rf.add_argument("--workers", type=int, default=5)
+    rf.add_argument("--jobs", type=int, default=4)
+    af = sub.add_parser("analyze-final")
+    af.add_argument("--out", required=True)
+    af.add_argument("--layout", choices=["realistic", "paired"], default="realistic")
+    af.add_argument("--tag", default="default")
+    af.add_argument("--plots")
+    af.add_argument("--plot-name")
+    af.add_argument("--plot-title")
     args = p.parse_args()
-    {"build": build, "run": run, "analyze": analyze}[args.cmd](args)
+    {"build": build, "run": run, "analyze": analyze, "binarize": binarize,
+     "run-final": run_final, "analyze-final": analyze_final}[args.cmd](args)  # fmt: skip
 
 
 if __name__ == "__main__":
