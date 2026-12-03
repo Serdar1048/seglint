@@ -32,6 +32,7 @@ from seglint.models import Issue, Sample, Severity
 from seglint.pipeline import PipelineResult
 from seglint.profile import profile_lines
 from seglint.relative import MEASURES
+from seglint.review import absolute_counts
 
 THUMB = 256  # long side, pixels
 JPEG_QUALITY = 80
@@ -716,7 +717,19 @@ def render_report(
                     "why": why_from_entry(why, r["ratio"]) if why else None,
                 }
             )
+        arows = []
+        for r in budget.get("absolute_rows", []):
+            uris = None
+            if spent < max_bytes:
+                uris, cost = panels_for(r["sample_id"]) or (None, 0)
+                spent += cost
+            else:
+                omitted += 1
+            arows.append({"row": r, "panels": uris, "anchor": f"ba{r['rank']}"})
         budget_view = {
+            "summary": budget.get("summary"),
+            "absolute_rows": arows,
+            "absolute_by_check": budget.get("absolute_by_check", []),
             "budget": budget.get("budget"),
             "returned": budget.get("returned"),
             "n_below": budget.get("n_below_threshold", 0),
@@ -743,6 +756,7 @@ def render_report(
         dataset=dataset_label_text,
         date=_dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         n_samples=len(result.samples),
+        absolute_kinds=absolute_counts(result.issues),
         skipped_junk=skipped_junk,
         n_issues=len(result.issues),
         sev={s.name: sev_counts.get(s.name, 0) for s in reversed(list(Severity))},

@@ -40,9 +40,41 @@ from seglint.relative import (
 
 RELATIVE_IDS = {"R000", "R001", "R002", "R003", "R004", "G005"}
 
+# Absolute (fixed-threshold) mask checks. A sample with a finding of one of them is never cut by
+# `--budget`: the budget only limits the relative/geometric rest. G002/G003 count as absolute only
+# for their fixed WARNING floor (Issue.data["tier"] != "relative"). T002/T004 report per split
+# (pseudo ids), so they never appear as sample rows. L004 (duplicate pair, dataset hygiene) is
+# ranked with the rest.
+ABSOLUTE_IDS = {"S001", "S002", "S003", "S004", "S005", "S006", "S007", "S008",
+                "T001", "T005", "T006", "G001", "G002", "G003"}  # fmt: skip
+ABSOLUTE_LABELS = {
+    "S001": "image without mask", "S002": "mask without image", "S003": "size mismatch",
+    "S004": "unreadable file", "S005": "unknown class value", "S006": "unexpected mask mode",
+    "S007": "EXIF orientation mismatch", "S008": "lossy mask format", "T001": "empty mask",
+    "T005": "near-empty mask", "T006": "mask fills the image", "G001": "too many fragments",
+    "G002": "speckles (fixed floor)", "G003": "small holes (fixed floor)",
+}  # fmt: skip
+
 
 def is_relative(issue: Issue) -> bool:
     return issue.check_id in RELATIVE_IDS or issue.data.get("tier") == "relative"
+
+
+def is_absolute(issue: Issue) -> bool:
+    """A finding of a fixed-threshold mask check (never cut by --budget)."""
+    return issue.check_id in ABSOLUTE_IDS and issue.data.get("tier") != "relative"
+
+
+def absolute_counts(issues) -> list[dict[str, Any]]:
+    """Per absolute check: how many samples it flagged, most frequent first."""
+    seen: dict[str, set[str]] = {}
+    for i in issues:
+        if is_absolute(i):
+            seen.setdefault(i.check_id, set()).add(i.sample_id)
+    return [
+        {"check": c, "label": ABSOLUTE_LABELS.get(c, c), "samples": len(seen[c])}
+        for c in sorted(seen, key=lambda c: (-len(seen[c]), c))
+    ]
 
 
 def stats_for(result: PipelineResult, cfg) -> tuple[dict[str, dict[int | None, RobustStats]], str]:
@@ -136,7 +168,7 @@ def rank_samples(result: PipelineResult, cfg, stats) -> list[dict[str, Any]]:
         sev = max((int(i.severity) for i in iss), default=-1)
         suspicion = max(pct.get(s.id, {}).values(), default=0.0)
         top = max(iss, key=lambda i: (int(i.severity), pct[s.id][i.check_id]), default=None)
-        abs_iss = [i for i in iss if not is_relative(i)]
+        abs_iss = [i for i in iss if is_absolute(i)]
         rows.append(
             {
                 "sample_id": s.id,
@@ -145,6 +177,7 @@ def rank_samples(result: PipelineResult, cfg, stats) -> list[dict[str, Any]]:
                 "below_threshold": not iss,
                 "max_severity": Severity(sev).name if iss else None,
                 "checks": sorted({i.check_id for i in iss}),
+                "absolute_checks": sorted({i.check_id for i in abs_iss}),
                 "suspicion": round(suspicion, 4),
                 "ratio": round(ratio, 4),
                 "message": top.message if top else None,
@@ -160,10 +193,33 @@ def rank_samples(result: PipelineResult, cfg, stats) -> list[dict[str, Any]]:
 
 
 def budget_summary(rows: list[dict[str, Any]], budget: int, sensitivity_ignored: str | None):
-    """The `--budget` block of the JSON output: exactly min(budget, n_samples) rows."""
-    top = rows[:budget]
+    """The `--budget` block of the JSON output.
+
+    Rule: every sample with an absolute finding (`absolute_rows`, never cut) + the `budget` most
+    suspicious of the remaining samples (`rows`: relative/geometric findings first, then
+    below-threshold fill). `rows` holds exactly min(budget, remaining samples) entries. Both lists
+    keep the ranking order; `rank` restarts at 1 in each list."""
+    absolute = [dict(r) for r in rows if r["tier"] == "absolute"]
+    top = [dict(r) for r in rows if r["tier"] != "absolute"][:budget]
+    for lst in (absolute, top):
+        for n, r in enumerate(lst, 1):
+            r["rank"] = n
+    counts: dict[str, int] = {}
+    for r in absolute:
+        for c in r["absolute_checks"]:
+            counts[c] = counts.get(c, 0) + 1
+    by_check = [
+        {"check": c, "label": ABSOLUTE_LABELS.get(c, c), "samples": counts[c]}
+        for c in sorted(counts, key=lambda c: (-counts[c], c))
+    ]
     return {
         "budget": budget,
+        "rule": "all absolute findings + the `budget` most suspicious relative/geometric samples",
+        "summary": f"{len(absolute)} samples with absolute findings + the {len(top)} most "
+        "suspicious relative/geometric samples",
+        "n_absolute": len(absolute),
+        "absolute_by_check": by_check,
+        "absolute_rows": absolute,
         "returned": len(top),
         "n_below_threshold": sum(1 for r in top if r["below_threshold"]),
         "overrides_sensitivity": sensitivity_ignored,

@@ -1100,8 +1100,25 @@ Delete the `[calibrated.stats.*]` tables to go back to judging a dataset against
 clears the per-check `relative_k_*` overrides (one flag moves every relative check); on
 `calibrate` it chooses the k written to the file. It has no effect on absolute checks.
 
-**`--budget N`** returns the N most suspicious samples (`budget.rows` in the JSON, "Review list"
-in the terminal) and wins over `--sensitivity` (which is then ignored, said in the output and in
+**`--budget N`** (revised in v0.1.1, post hoc): **every sample with an absolute finding + the N
+most suspicious relative/geometric samples.** Absolute findings are never cut by the budget; N only
+limits the second list. The output says so, for example "40 samples with absolute findings + the
+30 most suspicious relative/geometric samples", and counts the absolute findings by kind (for
+example "12 empty mask (T001), 3 mask fills the image (T006)"). The report shows the same counts
+at the top.
+- **Absolute checks** (`review.ABSOLUTE_IDS`): S001-S008, T001 (empty), T005 (near-empty), T006
+  (fills the image), G001 (fragment cap), and the fixed WARNING floors of G002 (speckles) and G003
+  (small holes); for G002/G003 only findings whose `data.tier` is not `relative` count.
+- **Not absolute here:** T002 and T004 report per split (pseudo ids), so they are never sample
+  rows. L004 is dataset hygiene and is ranked with the rest.
+- **JSON:** `budget.absolute_rows` (all), `budget.absolute_by_check`, `budget.n_absolute`,
+  `budget.summary`, `budget.rule`; `budget.rows` holds the min(N, remaining) relative/geometric
+  rows; `rank` restarts at 1 in each list.
+- **Why:** In the final perturbation benchmark all 30 empty masks got a T001 WARNING, but only 73%
+  of them made the 30-row list (63% for image-filling masks). The rarity-first ranking put rarer
+  WARNINGs of untouched masks ahead of them.
+
+`--budget` wins over `--sensitivity` (which is then ignored, said in the output and in
 `budget.overrides_sensitivity`). Each row has `why` (class, measure, value, median, normal range,
 k). The exit code still follows the findings and `--fail-on`, not the budget.
 

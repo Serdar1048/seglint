@@ -259,11 +259,15 @@ def _budget_run(root, tmp_path, n, extra=()):
 
 
 def test_budget_returns_exactly_n_flagged_first(rel_root, tmp_path):
+    # all absolute rows + exactly `budget` relative/geometric rows (absolute ones are never cut)
     data, r = _budget_run(rel_root, tmp_path, 10)
     b = data["budget"]
+    assert b["n_absolute"] == len(b["absolute_rows"]) > 0
+    assert all(x["tier"] == "absolute" for x in b["absolute_rows"])
     assert b["returned"] == len(b["rows"]) == 10 and b["n_below_threshold"] == 0
     assert [x["rank"] for x in b["rows"]] == list(range(1, 11))
     assert all(not x["below_threshold"] and x["checks"] for x in b["rows"])
+    assert all(x["tier"] != "absolute" for x in b["rows"])
     assert "Review list" in r.output
 
 
@@ -271,17 +275,23 @@ def test_budget_fills_with_below_threshold_rows(rel_root, tmp_path):
     base = tmp_path / "base.json"
     runner.invoke(app, ["check", *ds_args(rel_root), "--json", str(base), "-q"])
     flagged = {i["sample_id"] for i in json.loads(base.read_text())["issues"]}
-    n = len(flagged) + 15
+    # the relative/geometric part: flagged samples that are not in the absolute list
+    first, _ = _budget_run(rel_root, tmp_path, 1)
+    absolute = {x["sample_id"] for x in first["budget"]["absolute_rows"]}
+    others = flagged - absolute
+    n = len(others) + 15
     data, r = _budget_run(rel_root, tmp_path, n)
-    rows = data["budget"]["rows"]
-    assert len(rows) == n and data["budget"]["n_below_threshold"] == 15
-    assert {x["sample_id"] for x in rows[: len(flagged)]} == flagged  # flagged ones first
-    tail = rows[len(flagged) :]
+    b = data["budget"]
+    assert {x["sample_id"] for x in b["absolute_rows"]} == absolute  # all, never cut
+    rows = b["rows"]
+    assert len(rows) == n and b["n_below_threshold"] == 15
+    assert {x["sample_id"] for x in rows[: len(others)]} == others  # flagged ones first
+    tail = rows[len(others) :]
     assert all(x["below_threshold"] and x["checks"] == [] for x in tail)
     assert all(x["why"] is not None and x["ratio"] < 1.0 for x in tail)
     assert [x["ratio"] for x in tail] == sorted((x["ratio"] for x in tail), reverse=True)
     assert "below threshold" in r.output
-    assert rows[0]["tier"] == "absolute"  # absolute findings rank first
+    assert b["absolute_rows"][0]["tier"] == "absolute"  # absolute findings are listed apart
 
 
 def test_budget_wins_over_sensitivity(rel_root, tmp_path):
@@ -380,3 +390,16 @@ def test_cli_summary_notes_relative_wording(rel_root):
 
 def test_get_checks_unchanged_by_reference():
     assert [c.id for c in get_checks(select=["R"])] == ["R001", "R002", "R003", "R004"]
+
+
+def test_budget_report_lists_every_absolute_finding_apart(rel_root, tmp_path):
+    rep, j = tmp_path / "b.html", tmp_path / "b.json"
+    r = runner.invoke(app, ["check", *ds_args(rel_root), "--budget", "3", "--report", str(rep),
+                            "--json", str(j)])  # fmt: skip
+    assert r.exit_code in (0, 1), r.output
+    b = json.loads(j.read_text())["budget"]
+    html = rep.read_text(encoding="utf-8")
+    assert 'id="absolute-list"' in html and "never cut by --budget" in html
+    assert f"Absolute findings: all {b['n_absolute']} samples" in html
+    assert 'id="absolute-kinds"' in html  # per-kind counts at the top of the report
+    assert "absolute findings by kind" in r.output and "limits only the second part" in r.output

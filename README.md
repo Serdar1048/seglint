@@ -23,7 +23,7 @@ pip install -e .[dev]                      # from a clone of this repository
 seglint calibrate data/ -o seglint.toml    # optional: write thresholds + frozen statistics
 seglint check data/ --report report.html   # one offline HTML file
 seglint check data/ --sensitivity strict   # strict (k=2.5) | balanced (k=3.5, default) | relaxed (k=5.0)
-seglint check data/ --budget 30            # the 30 most suspicious samples, whatever the thresholds
+seglint check data/ --budget 30            # all absolute findings + the 30 most suspicious other samples
 seglint check data/ --explain-config       # every effective setting and where it comes from
 ```
 
@@ -46,7 +46,9 @@ CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaul
 - filters by check, severity and split, text search, and a slider that hides relative findings
   below a multiple of the threshold (it can only tighten: findings under the current threshold are
   not in the file);
-- with `--budget N`, the list of N rows with below-threshold rows marked;
+- with `--budget N`, every absolute finding (never cut) plus the N most suspicious
+  relative/geometric samples, below-threshold rows marked, and counts of the absolute findings by
+  kind;
 - `--review-checks G002,G003` adds a merged "samples to verify by hand" list (top 30 by
   default, `--review-limit N` or `--review-all`); `--export-examples DIR` writes the same panels as
   PNG; the config provenance (value and source) is in a collapsible section.

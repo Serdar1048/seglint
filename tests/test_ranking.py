@@ -69,3 +69,50 @@ def test_rows_are_a_complete_ranking():
     assert sorted(order) == [f"s{i:02d}" for i in range(5)]
     assert [rows[s]["rank"] for s in order] == [1, 2, 3, 4, 5]
     assert order[:3] == ["s02", "s01", "s00"]  # higher score -> higher percentile
+
+
+# ---- budget: absolute findings are never cut ----------------------------------------------------
+from seglint.review import absolute_counts, budget_summary, is_absolute  # noqa: E402
+
+
+def test_is_absolute_covers_fixed_threshold_checks_only():
+    assert is_absolute(_iss("T001", "a", 0.1, WARN))
+    assert is_absolute(_iss("G003", "a", 0.1, WARN))  # fixed WARNING floor
+    assert not is_absolute(_iss("G003", "a", 0.9, tier="relative"))  # relative tier
+    assert not is_absolute(_iss("R001", "a", 0.9))
+    assert not is_absolute(_iss("L004", "a", 0.9, WARN))  # dataset hygiene
+    assert not is_absolute(_iss("G004", "a", 0.9))  # profile check
+
+
+def test_budget_smaller_than_absolute_count_keeps_every_absolute_row():
+    # 40 empty masks (T001) + 30 relative findings + budget 10
+    issues = [_iss("T001", f"s{i:02d}", 0.01, WARN) for i in range(40)]
+    issues += [_iss("R002", f"s{i:02d}", 0.5 + i / 200) for i in range(40, 70)]
+    rows = rank_samples(_result(issues, n=80), Config(), {})
+    b = budget_summary(rows, 10, None)
+    assert b["n_absolute"] == len(b["absolute_rows"]) == 40  # not cut by the budget of 10
+    assert b["returned"] == len(b["rows"]) == 10  # the budget limits only the rest
+    assert all(r["checks"] == ["R002"] for r in b["rows"])
+    assert b["summary"].startswith("40 samples with absolute findings + the 10 most suspicious")
+    assert b["absolute_by_check"] == [{"check": "T001", "label": "empty mask", "samples": 40}]
+    # the 10 kept relative rows are the 10 highest R002 scores
+    assert [r["sample_id"] for r in b["rows"]] == [f"s{i:02d}" for i in range(69, 59, -1)]
+
+
+def test_budget_selection_is_deterministic():
+    issues = [_iss("T006", f"s{i:02d}", 1.0, WARN) for i in range(5)]
+    issues += [_iss("R001", f"s{i:02d}", 0.5) for i in range(5, 15)]  # ties broken by id
+    a = budget_summary(rank_samples(_result(issues), Config(), {}), 4, None)
+    b = budget_summary(rank_samples(_result(issues), Config(), {}), 4, None)
+    assert a == b
+    assert [r["sample_id"] for r in a["rows"]] == ["s05", "s06", "s07", "s08"]
+    assert [r["rank"] for r in a["absolute_rows"]] == [1, 2, 3, 4, 5]
+
+
+def test_absolute_counts_per_kind():
+    issues = [_iss("T001", "a", 0.1, WARN), _iss("T001", "b", 0.1, WARN),
+              _iss("T006", "c", 1.0, WARN), _iss("R001", "d", 0.9)]  # fmt: skip
+    assert absolute_counts(issues) == [
+        {"check": "T001", "label": "empty mask", "samples": 2},
+        {"check": "T006", "label": "mask fills the image", "samples": 1},
+    ]

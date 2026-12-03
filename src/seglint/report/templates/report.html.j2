@@ -52,6 +52,7 @@ a{color:#1a5276}
 <span class="{{ name }}">{{ name }} {{ n }}</span>
 {% endfor %}
 </p>
+{% if absolute_kinds %}<p class="note" id="absolute-kinds">Absolute findings by kind (samples): {% for a in absolute_kinds %}{{ a.samples }} {{ a.label }} ({{ a.check }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
 {% if skipped_junk %}<p class="note" id="skipped-junk">{{ skipped_junk }} hidden/junk file(s) skipped (._*, .DS_Store, __MACOSX/, Thumbs.db, desktop.ini).</p>{% endif %}
 <p class="note">Findings are suspicious samples to look at, not confirmed errors. Relative findings mean "extreme relative to this dataset", not "error".</p>
 
@@ -88,6 +89,25 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
 
 {% if budget_view %}
 <section id="budget">
+{% if budget_view.absolute_rows %}
+<h2>Absolute findings: all {{ budget_view.absolute_rows|length }} samples (never cut by --budget)</h2>
+<p class="note" id="budget-rule">{{ budget_view.summary }}. --budget {{ budget_view.budget }} limits only the relative/geometric list below.<br>
+By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label }} ({{ a.check }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>
+<table id="absolute-list">
+<tr><th>#</th><th>sample</th><th>checks</th><th>severity</th><th>message</th><th>panels</th></tr>
+{% for b in budget_view.absolute_rows %}
+<tr><td>{{ b.row.rank }}</td><td>{{ b.row.sample_id }}</td><td>{{ b.row.checks|join(", ") }}</td><td>{{ b.row.max_severity }}</td><td>{{ b.row.message or '' }}</td>
+<td>{% if b.panels %}<a href="#{{ b.anchor }}">view</a>{% else %}omitted (size budget){% endif %}</td></tr>
+{% endfor %}
+</table>
+{% for b in budget_view.absolute_rows if b.panels %}
+<div class="card" id="{{ b.anchor }}">
+<div class="head"><strong>#{{ b.row.rank }} {{ b.row.sample_id }}</strong><span>{{ b.row.checks|join(", ") }} ({{ b.row.max_severity }})</span></div>
+{% set r = b %}
+{% include "panels.j2" %}
+</div>
+{% endfor %}
+{% endif %}
 <h2>Review list: the {{ budget_view.returned }} most suspicious samples (budget {{ budget_view.budget }})</h2>
 <p class="note">
 {{ budget_view.returned - budget_view.n_below }} of {{ budget_view.returned }} rows crossed a threshold;

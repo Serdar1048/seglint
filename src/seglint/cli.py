@@ -33,7 +33,13 @@ from seglint.profile import dataset_profile, profile_lines
 from seglint.report.html import dataset_label, write_report
 from seglint.report.html import export_examples as export_examples_png
 from seglint.report.json_out import build_report, class_stats, write_json
-from seglint.review import budget_summary, dataset_normal, rank_samples, stats_for
+from seglint.review import (
+    absolute_counts,
+    budget_summary,
+    dataset_normal,
+    rank_samples,
+    stats_for,
+)
 
 app = typer.Typer(
     name="seglint",
@@ -354,8 +360,8 @@ def check(
             )
         _print_junk(run.skipped_junk)
         _print_summary(res, max_examples=10)
-        if budget:
-            _print_budget(rows[:budget], budget)
+        if budget_block:
+            _print_budget(budget_block)
     if any(i.severity >= threshold for i in res.issues):
         raise typer.Exit(1)
 
@@ -382,6 +388,12 @@ def _print_summary(res: PipelineResult, max_examples: int) -> None:
     for i in sorted(res.issues, key=lambda i: -i.score)[:max_examples]:
         top.add_row(f"{i.score:.2f}", i.check_id, i.sample_id, i.message)
     console.print(top)
+    kinds = absolute_counts(res.issues)
+    if kinds:
+        console.print(
+            "absolute findings by kind (samples): "
+            + ", ".join(f"{a['samples']} {a['label']} ({a['check']})" for a in kinds)
+        )
     if any(i.check_id in RELATIVE_NOTE_IDS or i.data.get("tier") == "relative" for i in res.issues):
         console.print(
             "note: relative findings (R001-R004, relative tiers of G002/G003, G005) mean "
@@ -392,11 +404,27 @@ def _print_summary(res: PipelineResult, max_examples: int) -> None:
 RELATIVE_NOTE_IDS = {"R001", "R002", "R003", "R004", "G005"}
 
 
-def _print_budget(rows: list[dict], budget: int) -> None:
+def _print_budget(block: dict) -> None:
+    budget, rows, absolute = block["budget"], block["rows"], block["absolute_rows"]
+    console.print(f"Review list: {block['summary']} (budget {budget} limits only the second part)")
+    if absolute:
+        console.print(
+            "absolute findings by kind: "
+            + ", ".join(
+                f"{a['samples']} {a['label']} ({a['check']})" for a in block["absolute_by_check"]
+            )
+        )
+        title = f"Absolute findings (all {len(absolute)}, never cut by --budget)"
+        at = Table("#", "sample", "checks", "severity", "message", title=title)
+        for r in absolute:
+            at.add_row(str(r["rank"]), r["sample_id"], ",".join(r["checks"]),
+                       r["max_severity"] or "", r["message"] or "")  # fmt: skip
+        console.print(at)
     n_below = sum(1 for r in rows if r["below_threshold"])
     table = Table(
-        "#", "sample", "status", "suspicion", "z/k", "why", title=f"Review list (budget {budget})"
-    )
+        "#", "sample", "status", "suspicion", "z/k", "why",
+        title=f"Relative/geometric review list (budget {budget})",
+    )  # fmt: skip
     for r in rows:
         why = r["why"]
         text = r["message"] or (
