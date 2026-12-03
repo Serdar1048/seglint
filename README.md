@@ -100,7 +100,11 @@ The old G004 (border contact) used to raise the flag rate of shifted and dilated
 
 The relative checks (R001-R004) assume that defects are a minority. In a test where half of
 the dataset was damaged, they shifted their notion of "normal": with 50% image-filling masks, 192
-untouched masks got an "area extreme" WARNING. Large heavy dilation or erosion is not caught on
+untouched masks got an "area extreme" WARNING. Since v0.1.1 seglint warns when this may be
+happening: if one relative check flags more than 20% of the samples (`majority_warn_fraction`),
+the CLI, the JSON (`warnings`) and the top of the report say that the dataset's "normal" may be
+different or that a defect may be in the majority. This is a notice only: findings and the exit
+code do not change. It is not shown when the relative checks are skipped (fewer than 50 samples). Large heavy dilation or erosion is not caught on
 ISIC, because lesion sizes vary too much there for an area to be extreme. The `--budget` list ranks
 rare findings first, so a defect present in 10% of the masks fills only 63-73% of a 30-row list
 even when every case is flagged.

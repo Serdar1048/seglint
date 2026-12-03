@@ -1147,6 +1147,20 @@ JSON additions: `dataset_normal` (k, k source, sensitivity, budget, reference, p
 class: n, median, scaled MAD, normal range, percentiles), `config.provenance`, `budget`; absolute
 findings of T005, T006, G001-G003 carry `threshold` (and `warn_threshold`).
 
+# Majority notice (v0.1.1, post hoc)
+
+When one relative check flags more than `thresholds.majority_warn_fraction` (default 0.20, fixed
+before measuring) of the samples with usable masks, seglint prints a warning, adds it to the JSON
+`warnings` list (`kind`, `check`, `n_flagged`, `n_samples`, `fraction`, `threshold`, `message`)
+and shows it at the top of the report. Counted: R001-R004, G005 and the relative tiers of
+G002/G003 (as "G003 (relative tier)"); absolute findings are not counted. It is a notice only;
+findings and exit code are unchanged. It is not emitted when the relative checks are skipped
+(fewer than `min_relative_samples`).
+- **Why:** In the paired layout of the final benchmark (50% image-filling masks) the area median
+  moved to 99.1% and 192 untouched masks got an R001 WARNING. The relative checks assume that
+  defects are a minority.
+- **calibrate:** writes `majority_warn_fraction` with a comment.
+
 # Evidence status per check (final perturbation benchmark, v0.1 defaults)
 
 From the final controlled perturbation benchmark (`docs/benchmarks.md`, "Final perturbation

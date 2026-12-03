@@ -37,6 +37,7 @@ from seglint.review import (
     absolute_counts,
     budget_summary,
     dataset_normal,
+    majority_warnings,
     rank_samples,
     stats_for,
 )
@@ -315,6 +316,9 @@ def check(
         dataset_normal(res, run.cfg, stats, skipped, sensitivity, budget) if need_stats else None
     )
     budget_block = budget_summary(rows, budget, ignored_sensitivity) if budget else None
+    notices = majority_warnings(res, run.cfg)
+    for w in notices:
+        err_console.print(f"[yellow]warning:[/yellow] {w['message']}")
     if report is not None:
         try:
             info = write_report(
@@ -330,6 +334,7 @@ def check(
                 budget=budget_block,
                 provenance=effective_values(run.cfg),
                 skipped_junk=run.skipped_junk,
+                warnings=notices,
             )
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e
@@ -346,6 +351,7 @@ def check(
         try:
             data = build_report(res, run.cfg, str(path or images), run.layout, threshold)
             data["summary"]["skipped_junk"] = run.skipped_junk
+            data["warnings"] = notices
             data["dataset_normal"] = normal
             if budget_block:
                 data["budget"] = budget_block

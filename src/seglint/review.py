@@ -65,6 +65,46 @@ def is_absolute(issue: Issue) -> bool:
     return issue.check_id in ABSOLUTE_IDS and issue.data.get("tier") != "relative"
 
 
+RELATIVE_CHECK_IDS = ("R001", "R002", "R003", "R004", "G005")
+
+
+def majority_warnings(result: PipelineResult, cfg) -> list[dict[str, Any]]:
+    """Notices for relative checks that flag more than `majority_warn_fraction` of the samples.
+
+    Notice only: findings and exit code are unchanged. Not emitted when the relative checks were
+    skipped (too few samples, see R000). Relative tiers of G002/G003 are counted per check."""
+    valid = [r for r in result.records if r.valid_labels]
+    if skip_reason(cfg, len(valid)):
+        return []
+    limit = cfg.thresholds.majority_warn_fraction
+    flagged: dict[str, set[str]] = {}
+    for i in result.issues:
+        if i.check_id in RELATIVE_CHECK_IDS:
+            name = i.check_id
+        elif i.check_id in ("G002", "G003") and i.data.get("tier") == "relative":
+            name = f"{i.check_id} (relative tier)"
+        else:
+            continue
+        flagged.setdefault(name, set()).add(i.sample_id)
+    out = []
+    for name in sorted(flagged):
+        frac = len(flagged[name]) / len(valid)
+        if frac > limit:
+            out.append({
+                "kind": "majority",
+                "check": name,
+                "n_flagged": len(flagged[name]),
+                "n_samples": len(valid),
+                "fraction": frac,
+                "threshold": limit,
+                "message": f"{name} flagged {100 * frac:.0f}% of the samples. Relative checks "
+                "assume that most samples are normal; this dataset's 'normal' may be different, "
+                "or a defect may be in the majority. Check the 'What is normal in this dataset' "
+                "panel.",
+            })  # fmt: skip
+    return out
+
+
 def absolute_counts(issues) -> list[dict[str, Any]]:
     """Per absolute check: how many samples it flagged, most frequent first."""
     seen: dict[str, set[str]] = {}

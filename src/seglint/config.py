@@ -58,6 +58,9 @@ class Thresholds:
     relative_min_scale_unit: float = 0.03  # floor of the scale of measures in [0, 1]
     min_class_samples: int = 30  # fewer samples of a class: fall back to all-class statistics
     min_relative_samples: int = 50  # fewer samples in the dataset: relative checks are skipped
+    # Notice (no effect on findings or exit code) when one relative check flags more than this
+    # share of the samples: its notion of "normal" may have shifted.
+    majority_warn_fraction: float = 0.20
     # class id -> overrides of the fields above
     per_class: dict[int, dict[str, Any]] = field(default_factory=dict)
 

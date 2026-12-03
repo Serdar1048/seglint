@@ -224,7 +224,14 @@ def render(
     for key, text in FIXED.items():
         v = getattr(th, key)
         lines += [f"# {text}", f"{key} = {_f(v) if isinstance(v, float) else v}"]
-    lines.append("")
+    lines += [
+        "# Majority notice: if one relative check (R001-R004, relative tiers of G002/G003) flags",
+        "# more than this share of the samples, `check` warns that the dataset's 'normal' may",
+        "# differ or that a defect may be in the majority. Notice only: findings and exit code",
+        "# do not change. Raise it if your data legitimately has many extreme masks.",
+        f"majority_warn_fraction = {_f(th.majority_warn_fraction)}",
+        "",
+    ]
     for m, per in stats.items():
         if not per:
             continue

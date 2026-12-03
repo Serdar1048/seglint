@@ -582,6 +582,7 @@ def render_report(
     budget: dict | None = None,
     provenance: Sequence[tuple[str, object, str]] | None = None,
     skipped_junk: int = 0,
+    warnings: Sequence[dict] = (),
 ) -> tuple[str, dict[str, int]]:
     """Return (html, info).
 
@@ -757,6 +758,7 @@ def render_report(
         date=_dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         n_samples=len(result.samples),
         absolute_kinds=absolute_counts(result.issues),
+        warnings=list(warnings),
         skipped_junk=skipped_junk,
         n_issues=len(result.issues),
         sev={s.name: sev_counts.get(s.name, 0) for s in reversed(list(Severity))},
@@ -804,6 +806,7 @@ def write_report(
     budget: dict | None = None,
     provenance: Sequence[tuple[str, object, str]] | None = None,
     skipped_junk: int = 0,
+    warnings: Sequence[dict] = (),
 ) -> dict[str, int]:
     html, info = render_report(
         result,
@@ -818,6 +821,7 @@ def write_report(
         budget,
         provenance,
         skipped_junk,
+        warnings,
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
