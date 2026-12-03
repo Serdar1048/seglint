@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to seglint are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[semantic versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-03
+
+First public release. It includes the changes labelled v0.1.1, v0.1.1b and v0.1.1c in
+[docs/benchmarks.md](docs/benchmarks.md); those were internal development labels.
+
+### Added
+
+- **Mask health checks that need no model and do not look at the image content**
+  ([docs/checks.md](docs/checks.md)):
+  - Structural checks S001-S008: missing mask or image, size mismatch, unreadable file, unknown
+    class value, unexpected mask mode, EXIF orientation, lossy mask format.
+  - Absolute mask checks: T001 empty mask, T005 near-empty mask, T006 mask filling the image.
+  - Split checks: T002 class missing or rare in a split, T004 class mix drift between splits.
+  - Geometry checks with fixed, heuristic thresholds: G001 fragments, G002 specks, G003 small
+    holes.
+  - Relative checks R001-R004: area, position, shape and object count that are extreme relative
+    to this dataset (median and scaled MAD; R001 on a logit scale).
+  - Dataset hygiene L001-L004: byte-identical and near-duplicate images, also across splits, and
+    duplicate pairs whose masks disagree.
+  - Dataset profile (information only, off as findings by default): G004 border contact, T003
+    image-size spread.
+- **`seglint check`** for PNG folders and COCO JSON, with:
+  - `--select` / `--ignore` and `--workers`;
+  - `--fail-on`; the exit codes are 0, 1 (a finding reaches `--fail-on`) and 2 (usage or input
+    error).
+- **Review list:**
+  - `--sensitivity strict|balanced|relaxed` (k = 2.5 / 3.5 / 5.0).
+  - `--budget N`: all absolute findings plus the N most suspicious uncertain samples. Absolute
+    findings are never cut.
+  - A notice when one relative check flags more than 20% of the samples.
+- **`seglint calibrate`:** writes a commented `seglint.toml` with thresholds and frozen
+  reference statistics. Precedence is: command-line flags > your keys > calibrated values >
+  defaults. `--explain-config` shows where each value comes from.
+- **Output:**
+  - an offline, single-file HTML report, with a "what is normal in this dataset" panel and a
+    dataset profile;
+  - `--json` output;
+  - `--export-examples`.
+- **`seglint demo`:** a synthetic dataset with 10 planted defects, checked end to end. It needs
+  no download and no network.
+- **Python API:** `seglint.check`, `seglint.calibrate`, `Result`, `Calibration`. The CLI is
+  built on it ([docs/api.md](docs/api.md)).
+- **Measurement:** a pre-registered controlled perturbation benchmark on ISIC 2018 Task 1, with a
+  partial check on Oxford-IIIT Pet ([docs/benchmarks.md](docs/benchmarks.md)). In the primary
+  layout, 32 of the 34 measurable perturbation kinds met their pre-registered expectation.
+
+### Known limits
+
+- **Errors that are only visible against the image are not found.** This covers shift, mild
+  grow/shrink, coarse polygons, another image's mask and smooth roughening (AUROC 0.42-0.50).
+- **The evidence is limited.** It rests on one base dataset (ISIC 2018 Task 1) and a partial
+  check on Oxford-IIIT Pet. No test with an independent labeller has been done.
+- **G005 (jagged boundary) is experimental and off by default** (`--experimental`); it measured
+  at chance level.
+- **Relative checks need data.** They need at least 50 samples and assume that defects are a
+  minority.
+- **The package is not on PyPI yet.** Install it from GitHub:
+  `pip install git+https://github.com/Serdar1048/seglint`.
+
+[0.1.0]: https://github.com/Serdar1048/seglint/releases/tag/v0.1.0

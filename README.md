@@ -39,7 +39,7 @@ pip install -e ".[dev]"
 ```
 
 Python 3.10-3.12. For compressed COCO RLE masks, also install the optional `coco` extra
-(pycocotools).
+(pycocotools). Release notes: [CHANGELOG.md](CHANGELOG.md).
 
 ## 30-second quickstart
 
