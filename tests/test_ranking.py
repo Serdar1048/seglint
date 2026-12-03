@@ -142,7 +142,8 @@ def test_g001_g002_g003_are_uncertain_and_cut_by_the_budget():
 
 def test_t001_t006_t005_and_s_findings_are_never_cut():
     b = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 1, None)
-    assert {r["sample_id"] for r in b["absolute_rows"]} == {"s22", "s23", "s24", "s25"}
+    # v0.1.1c (user-approved): T005/T006 INFO are uncertain; s25 (T005 INFO) is not absolute
+    assert {r["sample_id"] for r in b["absolute_rows"]} == {"s22", "s23", "s24"}
     assert b["absolute_rows"][0]["sample_id"] == "s24"  # ERROR first
 
 
@@ -159,3 +160,14 @@ def test_mixed_budget_list_is_deterministic():
     a = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 7, None)
     b = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 7, None)
     assert a == b
+
+
+def test_t005_t006_warning_tier_is_absolute_info_tier_is_uncertain():
+    for cid in ("T005", "T006"):
+        assert is_absolute(_iss(cid, "a", 0.5, WARN))
+        assert not is_absolute(_iss(cid, "a", 0.5, INFO))
+    issues = [_iss("T006", f"s{i:02d}", 0.9, INFO) for i in range(10)]  # 95-99%: INFO
+    issues += [_iss("T005", "s10", 0.9, WARN), _iss("T006", "s11", 1.0, WARN)]
+    b = budget_summary(rank_samples(_result(issues, n=20), Config(), {}), 3, None)
+    assert {r["sample_id"] for r in b["absolute_rows"]} == {"s10", "s11"}  # never cut
+    assert b["returned"] == 3 and all(r["checks"] == ["T006"] for r in b["rows"])  # INFO: cut

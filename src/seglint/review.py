@@ -63,10 +63,19 @@ def is_relative(issue: Issue) -> bool:
     return issue.check_id in RELATIVE_IDS or issue.data.get("tier") == "relative"
 
 
+# T005/T006 (v0.1.1c): only their WARNING tier (below 0.01% / from 99% of the image) is a
+# near-certain defect and absolute; their INFO tier (below 0.1% / from 95%) is uncertain.
+WARNING_ONLY_ABSOLUTE = {"T005", "T006"}
+
+
 def is_absolute(issue: Issue) -> bool:
-    """A finding of an objective, definite check (S001-S008, T001, T005, T006): never cut by
+    """A definite (S001-S008, T001) or near-certain (T005/T006 WARNING) defect: never cut by
     --budget."""
-    return issue.check_id in ABSOLUTE_IDS and issue.data.get("tier") != "relative"
+    if issue.check_id not in ABSOLUTE_IDS or issue.data.get("tier") == "relative":
+        return False
+    if issue.check_id in WARNING_ONLY_ABSOLUTE:
+        return issue.severity >= Severity.WARNING
+    return True
 
 
 RELATIVE_CHECK_IDS = ("R001", "R002", "R003", "R004", "G005")

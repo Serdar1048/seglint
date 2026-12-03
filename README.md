@@ -46,7 +46,8 @@ CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaul
 - filters by check, severity and split, text search, and a slider that hides relative findings
   below a multiple of the threshold (it can only tighten: findings under the current threshold are
   not in the file);
-- with `--budget N`, every absolute finding (never cut: S001-S008, T001, T005, T006) plus the N
+- with `--budget N`, every absolute finding (never cut: S001-S008, T001, WARNING tier of
+  T005/T006) plus the N
   most suspicious uncertain samples (relative checks and the heuristic fixed thresholds of
   G001-G003), below-threshold rows marked, and counts of the absolute findings by kind;
 - `--review-checks G002,G003` adds a merged "samples to verify by hand" list (top 30 by
@@ -124,8 +125,8 @@ dataset was damaged (50% image-filling masks). The relative checks shifted their
 
 **`--budget` (v0.1.1 / v0.1.1b, post hoc).** The list is "all samples with absolute findings +
 the N most suspicious uncertain samples".
-- **Absolute** means an objective, definite defect, never cut: S001-S008, T001 (empty), T005
-  (near-empty), T006 (fills the image).
+- **Absolute** means a definite or near-certain defect, never cut: S001-S008, T001 (empty), and
+  the WARNING tier of T005 (near-empty) and T006 (fills the image).
 - **Uncertain** covers the relative checks and also G001-G003, whose thresholds are fixed but
   heuristic (v0.1.1b). The budget limits these. Their severity and the exit code are unchanged.
 - Before v0.1.1, a defect present in 10% of the masks filled only 63-73% of a 30-row list. In

@@ -1115,9 +1115,12 @@ limits the second list. The output says so, for example "40 samples with absolut
 30 most suspicious relative/geometric samples", and counts the absolute findings by kind (for
 example "12 empty mask (T001), 3 mask fills the image (T006)"). The report shows the same counts
 at the top.
-- **Absolute checks** (`review.ABSOLUTE_IDS`, since v0.1.1b): S001-S008, T001 (empty), T005
-  (near-empty), T006 (fills the image). Absolute means an objective, definite defect that is not
-  open to interpretation.
+- **Absolute checks** (`review.ABSOLUTE_IDS`, since v0.1.1b; T005/T006 split in v0.1.1c):
+  - S001-S008 and T001 (empty): objective, definite defects that are not open to interpretation.
+  - T005 / T006 count only with their WARNING tier: below 0.01% / from 99% of the image. That tier
+    is a near-certain defect.
+  - Their INFO tier (below 0.1% / from 95%) is uncertain and limited by the budget, like the
+    relative checks.
 - **Uncertain, limited by the budget** (v0.1.1b, post hoc): G001 (fragment cap) and the fixed
   WARNING floors of G002 (speckles) and G003 (small holes). Their thresholds are fixed but
   heuristic:
@@ -1189,8 +1192,8 @@ highest. Synthetic accuracy is in the per-check sections above.
 |---|---|---|---|---|
 | S001-S008 | on | absolute | synthetic only | not perturbed in this benchmark |
 | T001 empty | on | absolute | **measured, strong** | `empty`: 30/30 WARNING on ISIC and on Pet, AUROC 0.97 / 0.99 |
-| T005 near-empty | on | absolute | not directly measured | no near-empty perturbation; appears on a few eroded masks |
-| T006 full image | on | absolute | **measured, strong** | `full`: 30/30 WARNING on ISIC and Pet; also the hits of `dilate_heavy_50` |
+| T005 near-empty | on | absolute for WARNING (< 0.01%, near-certain); INFO (< 0.1%) uncertain | not directly measured | no near-empty perturbation; appears on a few eroded masks |
+| T006 full image | on | absolute for WARNING (>= 99%, near-certain); INFO (>= 95%) uncertain | **measured, strong** | `full`: 30/30 WARNING on ISIC and Pet; also the hits of `dilate_heavy_50` |
 | G001 fragments | on | uncertain (heuristic cap) | **measured, strong** | top check of specks 10/30 and fragment 15 (with G002) |
 | G002 speckles | on | uncertain (heuristic floor) | **measured, strong** | top check of specks and fragments; ISIC originals rarely flagged |
 | G003 small holes | on | uncertain (heuristic floor) | **measured, strong** | `holes`: 73% / 87% / 97% WARNING, AUROC 0.91-0.98 |

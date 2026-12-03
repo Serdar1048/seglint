@@ -932,3 +932,13 @@ set the v0.1 (`ba5a682`) and v0.1.1 (`fca47ec`) code was run from temporary chec
 - **Accepted cost (v0.1.1, logit):** the logit scale of R001 slightly lowered Pet
   `erode_heavy_25` (AUROC 0.81 -> 0.76; the 95% intervals overlap). This is an accepted cost of
   keeping the R001 normal range inside 0-100%.
+
+**v0.1.1c note (post hoc, outside the pre-registered test).** T005/T006 count as absolute only for
+their WARNING tier (near-certain: below 0.01% / from 99% of the image); their INFO tier (below
+0.1% / from 95%) moved to the uncertain, budget-limited group (`b3`, see `git log`). Measured on
+the same data:
+- **ISIC realistic `empty` and `full`:** visibility in the budget list stays 100% and the AUROC is
+  unchanged. The list goes from 61 to 60 rows (absolute 31 -> 30, precision 49% -> 50%): one
+  untouched mask covering 98.2% of the image (T006 INFO) moved from the absolute part into the 30
+  budget rows; it is still listed.
+- **ISIC development set:** unchanged (30 rows, 0 absolute).
