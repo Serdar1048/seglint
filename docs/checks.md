@@ -1115,9 +1115,17 @@ limits the second list. The output says so, for example "40 samples with absolut
 30 most suspicious relative/geometric samples", and counts the absolute findings by kind (for
 example "12 empty mask (T001), 3 mask fills the image (T006)"). The report shows the same counts
 at the top.
-- **Absolute checks** (`review.ABSOLUTE_IDS`): S001-S008, T001 (empty), T005 (near-empty), T006
-  (fills the image), G001 (fragment cap), and the fixed WARNING floors of G002 (speckles) and G003
-  (small holes); for G002/G003 only findings whose `data.tier` is not `relative` count.
+- **Absolute checks** (`review.ABSOLUTE_IDS`, since v0.1.1b): S001-S008, T001 (empty), T005
+  (near-empty), T006 (fills the image). Absolute means an objective, definite defect that is not
+  open to interpretation.
+- **Uncertain, limited by the budget** (v0.1.1b, post hoc): G001 (fragment cap) and the fixed
+  WARNING floors of G002 (speckles) and G003 (small holes). Their thresholds are fixed but
+  heuristic:
+  - G001: more than 10 parts is the spec's default cap.
+  - G003: the 0.2% hole-share floor was chosen on ISIC, where about 12% of the masks get G003.
+  - Severity and exit code are unchanged; only the budget group differs.
+  - In v0.1.1 they counted as absolute: the ISIC budget list grew from 30 to 69 rows and its
+    precision fell from 73% to 43%.
 - **Not absolute here:** T002 and T004 report per split (pseudo ids), so they are never sample
   rows. L004 is dataset hygiene and is ranked with the rest.
 - **JSON:** `budget.absolute_rows` (all), `budget.absolute_by_check`, `budget.n_absolute`,
@@ -1177,22 +1185,22 @@ benchmark: results"; seglint `ba5a682`, ISIC realistic layout: 30 perturbed amon
 class as a binary mask). "Top check" = the check whose finding ranked a caught perturbed mask
 highest. Synthetic accuracy is in the per-check sections above.
 
-| Check | Default | Evidence status | Basis |
-|---|---|---|---|
-| S001-S008 | on | synthetic only | not perturbed in this benchmark |
-| T001 empty | on | **measured, strong** | `empty`: 30/30 WARNING on ISIC and on Pet, AUROC 0.97 / 0.99 |
-| T005 near-empty | on | not directly measured | no near-empty perturbation; appears on a few eroded masks |
-| T006 full image | on | **measured, strong** | `full`: 30/30 WARNING on ISIC and Pet; also the hits of `dilate_heavy_50` |
-| G001 fragments | on | **measured, strong** | top check of specks 10/30 and fragment 15 (with G002) |
-| G002 speckles | on | **measured, strong** | top check of specks and fragments; ISIC originals rarely flagged |
-| G003 small holes | on | **measured, strong** | `holes`: 73% / 87% / 97% WARNING, AUROC 0.91-0.98 |
-| G004 border, T003 resolution | off (profile) | measured: no ranking value | old defaults raise the flag rate of shifted/dilated masks (13% -> 30%) but not their AUROC (0.44-0.55) |
-| G005 jagged boundary | off (experimental) | measured: chance | with G005 on (old-defaults run) smooth `rough_boundary` AUROC 0.48-0.52; earlier v2 benchmark 0.49-0.53 |
-| R001 area fraction | on | measured: weak on ISIC, partly on Pet | heavy dilation/erosion not caught on ISIC (wide size range); Pet `erode_heavy_25` AUROC 0.81, R001 top check in 8 of 13 |
-| R002 position | on | **measured, strong for relocation** | `relocate_heavy` 0.89, `relocate_far` 0.96; with R off both fall to 0.50 (ablation) |
-| R003 shape | on | rarely decisive | top check in at most 3 caught masks per variant |
-| R004 object count | on | **measured** | top check of `specks_light` (17/30) and `fragment_light` (25/30); INFO only for 4-6 objects |
-| L001-L004 | on | not measured here | turned off in this benchmark (copies of the same image); see the leakage sections |
+| Check | Default | Budget class (v0.1.1b) | Evidence status | Basis |
+|---|---|---|---|---|
+| S001-S008 | on | absolute | synthetic only | not perturbed in this benchmark |
+| T001 empty | on | absolute | **measured, strong** | `empty`: 30/30 WARNING on ISIC and on Pet, AUROC 0.97 / 0.99 |
+| T005 near-empty | on | absolute | not directly measured | no near-empty perturbation; appears on a few eroded masks |
+| T006 full image | on | absolute | **measured, strong** | `full`: 30/30 WARNING on ISIC and Pet; also the hits of `dilate_heavy_50` |
+| G001 fragments | on | uncertain (heuristic cap) | **measured, strong** | top check of specks 10/30 and fragment 15 (with G002) |
+| G002 speckles | on | uncertain (heuristic floor) | **measured, strong** | top check of specks and fragments; ISIC originals rarely flagged |
+| G003 small holes | on | uncertain (heuristic floor) | **measured, strong** | `holes`: 73% / 87% / 97% WARNING, AUROC 0.91-0.98 |
+| G004 border, T003 resolution | off (profile) | not ranked (profile) | measured: no ranking value | old defaults raise the flag rate of shifted/dilated masks (13% -> 30%) but not their AUROC (0.44-0.55) |
+| G005 jagged boundary | off (experimental) | uncertain | measured: chance | with G005 on (old-defaults run) smooth `rough_boundary` AUROC 0.48-0.52; earlier v2 benchmark 0.49-0.53 |
+| R001 area fraction | on | uncertain | measured: weak on ISIC, partly on Pet | heavy dilation/erosion not caught on ISIC (wide size range); Pet `erode_heavy_25` AUROC 0.81, R001 top check in 8 of 13 |
+| R002 position | on | uncertain | **measured, strong for relocation** | `relocate_heavy` 0.89, `relocate_far` 0.96; with R off both fall to 0.50 (ablation) |
+| R003 shape | on | uncertain | rarely decisive | top check in at most 3 caught masks per variant |
+| R004 object count | on | uncertain | **measured** | top check of `specks_light` (17/30) and `fragment_light` (25/30); INFO only for 4-6 objects |
+| L001-L004 | on | L001-L003 not ranked; L004 uncertain | not measured here | turned off in this benchmark (copies of the same image); see the leakage sections |
 
 # Known limitations (per check)
 

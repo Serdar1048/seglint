@@ -77,7 +77,8 @@ from seglint.review import absolute_counts, budget_summary, is_absolute  # noqa:
 
 def test_is_absolute_covers_fixed_threshold_checks_only():
     assert is_absolute(_iss("T001", "a", 0.1, WARN))
-    assert is_absolute(_iss("G003", "a", 0.1, WARN))  # fixed WARNING floor
+    # v0.1.1b: a fixed but heuristic threshold is "uncertain", not absolute (user-approved change)
+    assert not is_absolute(_iss("G003", "a", 0.1, WARN))  # fixed WARNING floor
     assert not is_absolute(_iss("G003", "a", 0.9, tier="relative"))  # relative tier
     assert not is_absolute(_iss("R001", "a", 0.9))
     assert not is_absolute(_iss("L004", "a", 0.9, WARN))  # dataset hygiene
@@ -116,3 +117,45 @@ def test_absolute_counts_per_kind():
         {"check": "T001", "label": "empty mask", "samples": 2},
         {"check": "T006", "label": "mask fills the image", "samples": 1},
     ]
+
+
+# ---- v0.1.1b: heuristic fixed-threshold findings are "uncertain" (limited by the budget) ----
+ABS_EXPECTED = {"S001", "S002", "S003", "S004", "S005", "S006", "S007", "S008",
+                "T001", "T005", "T006"}  # fmt: skip
+
+
+def _mixed_issues():
+    issues = [_iss("G003", f"s{i:02d}", 0.2 + i / 100, WARN) for i in range(20)]  # floor WARNING
+    issues += [_iss("G002", "s20", 0.5, WARN), _iss("G001", "s21", 0.6, WARN)]
+    issues += [_iss("T001", "s22", 0.01, WARN), _iss("T006", "s23", 1.0, WARN)]
+    issues += [_iss("S003", "s24", 1.0, ERR), _iss("T005", "s25", 0.1, INFO)]
+    return issues
+
+
+def test_g001_g002_g003_are_uncertain_and_cut_by_the_budget():
+    for cid in ("G001", "G002", "G003"):
+        assert not is_absolute(_iss(cid, "a", 0.5, WARN))
+    b = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 5, None)
+    assert b["returned"] == len(b["rows"]) == 5  # 22 uncertain WARNING rows, only 5 kept
+    assert {c for r in b["rows"] for c in r["checks"]} <= {"G001", "G002", "G003"}
+
+
+def test_t001_t006_t005_and_s_findings_are_never_cut():
+    b = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 1, None)
+    assert {r["sample_id"] for r in b["absolute_rows"]} == {"s22", "s23", "s24", "s25"}
+    assert b["absolute_rows"][0]["sample_id"] == "s24"  # ERROR first
+
+
+def test_absolute_rows_contain_only_absolute_checks():
+    for n in (1, 5, 30):
+        b = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), n, None)
+        assert all(set(r["absolute_checks"]) <= ABS_EXPECTED and r["absolute_checks"]
+                   for r in b["absolute_rows"])  # fmt: skip
+        assert all(not r["absolute_checks"] for r in b["rows"])
+        assert {a["check"] for a in b["absolute_by_check"]} <= ABS_EXPECTED
+
+
+def test_mixed_budget_list_is_deterministic():
+    a = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 7, None)
+    b = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 7, None)
+    assert a == b

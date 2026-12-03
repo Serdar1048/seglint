@@ -46,8 +46,8 @@ CLI flags > your keys in `seglint.toml` > values written by `calibrate` > defaul
 - filters by check, severity and split, text search, and a slider that hides relative findings
   below a multiple of the threshold (it can only tighten: findings under the current threshold are
   not in the file);
-- with `--budget N`, every absolute finding (never cut) plus the N most suspicious
-  relative/geometric samples, below-threshold rows marked, and counts of the absolute findings by
+- with `--budget N`, every absolute finding (never cut: S001-S008, T001, T005, T006) plus the N
+  most suspicious uncertain samples (relative checks and heuristic fixed thresholds such as G001-G003), below-threshold rows marked, and counts of the absolute findings by
   kind;
 - `--review-checks G002,G003` adds a merged "samples to verify by hand" list (top 30 by
   default, `--review-limit N` or `--review-all`); `--export-examples DIR` writes the same panels as
@@ -121,10 +121,15 @@ dataset was damaged (50% image-filling masks). The relative checks shifted their
   dataset, as ISIC lesions do (centred). In datasets where the object can be anywhere (for
   example satellite images) it says nothing.
 
-**`--budget` (v0.1.1, post hoc).** Absolute findings are never cut: the list is "all samples with
-absolute findings + the N most suspicious relative/geometric samples". Before v0.1.1, a defect
-present in 10% of the masks filled only 63-73% of a 30-row list. In the re-run every perturbed
-empty or image-filling mask is in the list, which grows to 69 rows on ISIC.
+**`--budget` (v0.1.1 / v0.1.1b, post hoc).** The list is "all samples with absolute findings +
+the N most suspicious uncertain samples".
+- **Absolute** means an objective, definite defect, never cut: S001-S008, T001 (empty), T005
+  (near-empty), T006 (fills the image).
+- **Uncertain** covers the relative checks and also G001-G003, whose thresholds are fixed but
+  heuristic (v0.1.1b). The budget limits these. Their severity and the exit code are unchanged.
+- Before v0.1.1, a defect present in 10% of the masks filled only 63-73% of a 30-row list. Now
+  every perturbed empty or image-filling mask is in the list; numbers in
+  [docs/benchmarks.md](docs/benchmarks.md#post-hoc-changes-v011b-not-part-of-the-pre-registered-test).
 
 Other limits: relative checks need enough samples (50 in total, 30 per class; otherwise they are
 skipped with a notice, or use calibrated reference statistics); a dataset made of many different

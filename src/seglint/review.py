@@ -40,19 +40,22 @@ from seglint.relative import (
 
 RELATIVE_IDS = {"R000", "R001", "R002", "R003", "R004", "G005"}
 
-# Absolute (fixed-threshold) mask checks. A sample with a finding of one of them is never cut by
-# `--budget`: the budget only limits the relative/geometric rest. G002/G003 count as absolute only
-# for their fixed WARNING floor (Issue.data["tier"] != "relative"). T002/T004 report per split
-# (pseudo ids), so they never appear as sample rows. L004 (duplicate pair, dataset hygiene) is
-# ranked with the rest.
+# Absolute = an objective, definite defect that is not open to interpretation: file/structure
+# errors (S001-S008), an empty mask (T001), a near-empty mask (T005), a mask filling the image
+# (T006). A sample with such a finding is never cut by `--budget`.
+# Everything else is "uncertain" and limited by the budget, including checks with a fixed but
+# heuristic threshold (v0.1.1b): G001 (more than 10 parts: spec default cap), the fixed WARNING
+# floors of G002 (3 specks) and G003 (0.2% hole share; chosen on ISIC, where ~12% of masks get
+# G003). Their severity and the exit code are unchanged; only the budget group differs.
+# T002/T004 report per split (pseudo ids), so they never appear as sample rows. L004 (duplicate
+# pair, dataset hygiene) is ranked with the uncertain rest.
 ABSOLUTE_IDS = {"S001", "S002", "S003", "S004", "S005", "S006", "S007", "S008",
-                "T001", "T005", "T006", "G001", "G002", "G003"}  # fmt: skip
+                "T001", "T005", "T006"}  # fmt: skip
 ABSOLUTE_LABELS = {
     "S001": "image without mask", "S002": "mask without image", "S003": "size mismatch",
     "S004": "unreadable file", "S005": "unknown class value", "S006": "unexpected mask mode",
     "S007": "EXIF orientation mismatch", "S008": "lossy mask format", "T001": "empty mask",
-    "T005": "near-empty mask", "T006": "mask fills the image", "G001": "too many fragments",
-    "G002": "speckles (fixed floor)", "G003": "small holes (fixed floor)",
+    "T005": "near-empty mask", "T006": "mask fills the image",
 }  # fmt: skip
 
 
@@ -61,7 +64,8 @@ def is_relative(issue: Issue) -> bool:
 
 
 def is_absolute(issue: Issue) -> bool:
-    """A finding of a fixed-threshold mask check (never cut by --budget)."""
+    """A finding of an objective, definite check (S001-S008, T001, T005, T006): never cut by
+    --budget."""
     return issue.check_id in ABSOLUTE_IDS and issue.data.get("tier") != "relative"
 
 
