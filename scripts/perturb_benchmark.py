@@ -948,9 +948,15 @@ def analyze_final(args: argparse.Namespace) -> None:
         for s in pos_ids:
             if s in sc:
                 top[sc[s][2]] = top.get(sc[s][2], 0) + 1
-        rows = (data.get("budget") or {}).get("rows", [])
+        bud = data.get("budget") or {}
+        rows = bud.get("rows", [])
+        absolute_rows = bud.get("absolute_rows", [])  # v0.1.1: never cut by the budget
         pos_set = set(pos_ids)
+        # P@30: share of perturbed samples among the budget-limited rows (before v0.1.1 these were
+        # the whole list; since v0.1.1 they are the relative/geometric part only)
         prec30 = sum(r["sample_id"] in pos_set for r in rows) / len(rows) if rows else None
+        listed = {r["sample_id"] for r in rows} | {r["sample_id"] for r in absolute_rows}
+        r001 = {i["sample_id"] for i in data["issues"] if i["check_id"] == "R001"}
         scope, expected = PREREG.get(name, ("?", set()))
         verdict = _verdict(lo) if n else "n/a"
         results.append({
@@ -962,6 +968,13 @@ def analyze_final(args: argparse.Namespace) -> None:
             "auroc": a, "auroc_ci95": [float(lo), float(hi)], "verdict": verdict,
             "expected": sorted(expected), "held": (verdict in expected) if n else None,
             "precision_at_30": prec30,
+            "list_size": len(listed), "n_absolute_rows": len(absolute_rows),
+            "list_recall": len(pos_set & listed) / n if n else None,
+            "list_precision": len(pos_set & listed) / len(listed) if listed else None,
+            "r001_perturbed": len(pos_set & r001) / n if n else None,
+            "r001_originals": len(set(neg_ids) & r001) / len(neg_ids),
+            "warnings": [{"check": w["check"], "fraction": w["fraction"]}
+                         for w in data.get("warnings", [])],
             "originals_warning": warn(neg_ids) / len(neg_ids),
             "originals_any": anyf(neg_ids) / len(neg_ids),
             "top_check": dict(sorted(top.items(), key=lambda kv: -kv[1])),
