@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -11,34 +10,23 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from seglint import __version__
-from seglint.calibrate import render as render_calibration
+from seglint import __version__, api
+from seglint.api import SeglintError, _build_config, _Run
+from seglint.api import _run as _api_run
 from seglint.calibrate import split_head
-from seglint.checks.base import get_checks, id_selected
 from seglint.config import (
-    Config,
     ConfigError,
-    apply_sensitivity,
     effective_values,
-    load_config,
-    parse_classes,
-    parse_palette,
 )
-from seglint.loaders.base import DatasetNotFoundError
-from seglint.loaders.coco import discover_coco
-from seglint.loaders.png_masks import discover
 from seglint.models import Severity
-from seglint.pipeline import PipelineResult, run_pipeline
+from seglint.pipeline import PipelineResult
 from seglint.profile import dataset_profile, profile_lines
 from seglint.report.html import dataset_label, write_report
-from seglint.report.html import export_examples as export_examples_png
 from seglint.report.json_out import build_report, class_stats, write_json
 from seglint.review import (
     absolute_counts,
-    budget_summary,
     dataset_normal,
     majority_warnings,
-    rank_samples,
     stats_for,
 )
 
@@ -52,8 +40,24 @@ console = Console()
 err_console = Console(stderr=True)
 
 
+def _show_version(value: bool) -> None:
+    if value:
+        typer.echo(f"seglint {__version__}")
+        raise typer.Exit(0)
+
+
 @app.callback()
-def main() -> None:
+def main(
+    version_flag: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            callback=_show_version,
+            is_eager=True,
+            help="Print the installed seglint version and exit.",
+        ),
+    ] = False,
+) -> None:
     """Model-free linter for image segmentation datasets."""
 
 
@@ -72,103 +76,12 @@ def _split_ids(value: str | None) -> list[str]:
     return [p for p in (value or "").split(",") if p.strip()]
 
 
-@dataclass
-class _Run:
-    cfg: Config
-    layout: str
-    result: PipelineResult
-    check_ids: tuple[str, ...] = ()
-    skipped_junk: int = 0
-
-
-def _run(
-    path: Path | None,
-    fmt: str,
-    images: Path | None,
-    masks: Path | None,
-    layout: str | None,
-    mask_suffix: str | None,
-    classes: Path | None,
-    ignore_index: int | None,
-    binary: bool,
-    palette: Path | None,
-    select: str | None,
-    ignore: str | None,
-    experimental: bool,
-    config_file: Path | None,
-    run_checks: bool,
-    workers: int = 1,
-    background: int | None = None,
-    analysis_max_side: int | None = None,
-    coco_json: Path | None = None,
-    sensitivity: str | None = None,
-    include_profile: bool = False,
-) -> _Run:
-    if fmt not in ("png", "coco"):
-        raise _fail(f"unknown format {fmt!r} (png or coco)")
+def _run(*args, **kwargs) -> _Run:
+    """api._run with usage/input errors turned into exit code 2."""
     try:
-        cfg = _build_config(path, config_file, mask_suffix, ignore_index, binary, background,
-                            analysis_max_side, classes, palette, sensitivity)  # fmt: skip
-        if fmt == "coco":
-            found = discover_coco(coco_json or _json_path(path), images)
-            if not cfg.classes:
-                cfg.classes = dict(found.classes)
-        else:
-            found = discover(path, layout, images, masks, cfg.mask_suffix)
-    except (ConfigError, DatasetNotFoundError) as e:
+        return _api_run(*args, **kwargs)
+    except SeglintError as e:
         raise _fail(str(e)) from e
-    except (OSError, ValueError) as e:  # unreadable / malformed classes or palette JSON
-        raise _fail(f"cannot read input file: {e}") from e
-    if include_profile:
-        cfg.include_profile_checks, cfg.sources["include_profile_checks"] = True, "cli"
-    if experimental:
-        cfg.experimental, cfg.sources["experimental"] = True, "cli"
-    sel, ign = _split_ids(select), _split_ids(ignore)
-    checks = (
-        get_checks(sel, ign, cfg.experimental, cfg.include_profile_checks) if run_checks else []
-    )
-    report_s004 = id_selected("S004", sel, ign) and run_checks
-    result = run_pipeline(found.samples, checks, cfg, report_s004, workers=workers)
-    return _Run(cfg, found.layout, result, tuple(c.id for c in checks), found.skipped_junk)
-
-
-def _build_config(
-    path: Path | None,
-    config_file: Path | None,
-    mask_suffix: str | None,
-    ignore_index: int | None,
-    binary: bool,
-    background: int | None,
-    analysis_max_side: int | None,
-    classes: Path | None,
-    palette: Path | None,
-    sensitivity: str | None,
-) -> Config:
-    """Config file layers (see config.py) with the CLI flags on top; sources are recorded."""
-    cfg = load_config(path, config_file)
-    cli = cfg.sources
-    if mask_suffix is not None:
-        cfg.mask_suffix, cli["mask_suffix"] = mask_suffix, "cli"
-    if ignore_index is not None:
-        cfg.ignore_index, cli["ignore_index"] = ignore_index, "cli"
-    if binary:
-        cfg.binary, cli["binary"] = True, "cli"
-    if background is not None:
-        cfg.background_index, cli["background_index"] = background, "cli"
-    if analysis_max_side is not None:
-        cfg.analysis_max_side, cli["analysis_max_side"] = max(0, analysis_max_side), "cli"
-    if classes is not None:
-        cfg.classes = parse_classes(json.loads(classes.read_text(encoding="utf-8")))
-        cli["classes"] = "cli"
-    if palette is not None:
-        cfg.palette = parse_palette(json.loads(palette.read_text(encoding="utf-8")))
-    if sensitivity is not None:
-        apply_sensitivity(cfg, sensitivity)
-    return cfg
-
-
-def _json_path(path: Path | None) -> Path | None:
-    return path if path is not None and path.suffix.lower() == ".json" else None
 
 
 SensitivityOpt = Annotated[
@@ -290,7 +203,7 @@ def check(
 ) -> None:
     """Lint a segmentation dataset. Exit 1 if issues reach --fail-on, 2 on usage/IO errors."""
     try:
-        threshold = Severity.parse(fail_on)
+        Severity.parse(fail_on)  # fail fast on a bad value, before any scan
     except ValueError as e:
         raise _fail(str(e)) from e
     ignored_sensitivity = None
@@ -305,36 +218,31 @@ def check(
         _explain(path, config_file, mask_suffix, ignore_index, binary, background,
                  analysis_max_side, classes, palette, sensitivity, budget)  # fmt: skip
         raise typer.Exit(0)
-    run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
-               palette, select, ignore, experimental, config_file, True, workers, background,
-               analysis_max_side, coco_json, sensitivity, include_profile_checks)  # fmt: skip
-    res = run.result
-    need_stats = json_out is not None or report is not None or bool(budget)
-    stats, skipped = stats_for(res, run.cfg) if need_stats else ({}, "")
-    rows = rank_samples(res, run.cfg, stats) if budget else []
-    normal = (
-        dataset_normal(res, run.cfg, stats, skipped, sensitivity, budget) if need_stats else None
-    )
-    budget_block = budget_summary(rows, budget, ignored_sensitivity) if budget else None
-    notices = majority_warnings(res, run.cfg)
-    for w in notices:
+    try:
+        result = api.check(
+            path, images=images, masks=masks, format=fmt, coco_json=coco_json, layout=layout,
+            mask_suffix=mask_suffix, classes=classes, ignore_index=ignore_index, binary=binary,
+            palette=palette, background=background, analysis_max_side=analysis_max_side,
+            select=select, ignore=ignore, experimental=experimental,
+            include_profile_checks=include_profile_checks, config=config_file,
+            sensitivity=sensitivity, budget=budget, workers=workers, fail_on=fail_on,
+        )  # fmt: skip
+    except SeglintError as e:
+        raise _fail(str(e)) from e
+    res = result._pipeline
+    if result.budget and ignored_sensitivity:
+        result.budget["overrides_sensitivity"] = ignored_sensitivity
+    budget_block = result.budget
+    for w in result.warnings:
         err_console.print(f"[yellow]warning:[/yellow] {w['message']}")
     if report is not None:
         try:
-            info = write_report(
-                res,
-                run.cfg,
-                dataset_label(path, images, report_full_path),
+            info = result.write_report(
                 report,
-                max_examples,
-                _split_ids(review_checks),
-                checks_run=run.check_ids,
+                max_examples=max_examples,
+                review_checks=_split_ids(review_checks),
                 review_limit=None if review_all else review_limit,
-                dataset_normal=normal,
-                budget=budget_block,
-                provenance=effective_values(run.cfg),
-                skipped_junk=run.skipped_junk,
-                warnings=notices,
+                full_path=report_full_path,
             )
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e
@@ -342,33 +250,28 @@ def check(
             console.print(f"report: {report} ({info['file_bytes'] / 1e6:.1f} MB)")
     if export_examples is not None:
         try:
-            files = export_examples_png(res, run.cfg, export_examples, max_examples)
+            files = result.export_examples(export_examples, max_examples)
         except OSError as e:
             raise _fail(f"cannot write to {export_examples}: {e}") from e
         if not quiet:
             console.print(f"exported {len(files)} example images to {export_examples}")
     if json_out is not None:
         try:
-            data = build_report(res, run.cfg, str(path or images), run.layout, threshold)
-            data["summary"]["skipped_junk"] = run.skipped_junk
-            data["warnings"] = notices
-            data["dataset_normal"] = normal
-            if budget_block:
-                data["budget"] = budget_block
-            write_json(data, json_out)
+            result.to_json(json_out)
         except OSError as e:
             raise _fail(f"cannot write {json_out}: {e}") from e
     if not quiet:
-        if run.cfg.reference is not None:
+        if result.config.reference is not None:
             console.print(
                 f"judging against calibrated reference statistics "
-                f"({run.cfg.reference.n_samples} reference samples), not against this dataset"
+                f"({result.config.reference.n_samples} reference samples), not against this "
+                "dataset"
             )
-        _print_junk(run.skipped_junk)
+        _print_junk(result.skipped_junk)
         _print_summary(res, max_examples=10)
         if budget_block:
             _print_budget(budget_block)
-    if any(i.severity >= threshold for i in res.issues):
+    if result.failed:
         raise typer.Exit(1)
 
 
@@ -556,24 +459,23 @@ def calibrate(
     ] = False,
 ) -> None:
     """Scan a dataset and write seglint.toml: proposed thresholds + frozen reference statistics."""
-    head = split_head(output) if output.exists() else None
-    if output.exists() and head is None and not force:
+    if output.exists() and split_head(output) is None and not force:
         raise _fail(f"{output} exists and was not written by `seglint calibrate`; use --force")
-    run = _run(path, fmt, images, masks, layout, mask_suffix, classes, ignore_index, binary,
-               palette, None, None, False, config_file, False, workers, background,
-               analysis_max_side, coco_json, sensitivity or "balanced")  # fmt: skip
-    text, info = render_calibration(
-        run.cfg, run.result.records, len(run.result.samples), sensitivity or "balanced", head
-    )
     try:
-        output.write_text(text, encoding="utf-8")
-    except OSError as e:
-        raise _fail(f"cannot write {output}: {e}") from e
+        cal = api.calibrate(
+            path, images=images, masks=masks, format=fmt, coco_json=coco_json, layout=layout,
+            mask_suffix=mask_suffix, classes=classes, ignore_index=ignore_index, binary=binary,
+            palette=palette, background=background, analysis_max_side=analysis_max_side,
+            config=config_file, sensitivity=sensitivity, workers=workers,
+        )  # fmt: skip
+        info = cal.write_toml(output, force=force)
+    except SeglintError as e:
+        raise _fail(str(e)) from e
     console.print(
-        f"wrote {output}: {len(run.result.samples)} samples scanned, {info['n_valid']} usable, "
-        f"k = {run.cfg.thresholds.relative_k:g} ({sensitivity or 'balanced'})"
+        f"wrote {output}: {cal.n_samples} samples scanned, {info['n_valid']} usable, "
+        f"k = {cal.config.thresholds.relative_k:g} ({cal.sensitivity})"
     )
-    _print_junk(run.skipped_junk)
+    _print_junk(cal.skipped_junk)
     for note in info["notes"]:
         err_console.print(f"[yellow]warning:[/yellow] {note}")
 
