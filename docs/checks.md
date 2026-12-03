@@ -1147,7 +1147,7 @@ highest. Synthetic accuracy is in the per-check sections above.
 | G002 speckles | on | **measured, strong** | top check of specks and fragments; ISIC originals rarely flagged |
 | G003 small holes | on | **measured, strong** | `holes`: 73% / 87% / 97% WARNING, AUROC 0.91-0.98 |
 | G004 border, T003 resolution | off (profile) | measured: no ranking value | old defaults raise the flag rate of shifted/dilated masks (13% -> 30%) but not their AUROC (0.44-0.55) |
-| G005 jagged boundary | off (experimental) | measured: chance | smooth `rough_boundary` AUROC 0.46-0.48 (v0.1), earlier 0.49-0.53 |
+| G005 jagged boundary | off (experimental) | measured: chance | with G005 on (old-defaults run) smooth `rough_boundary` AUROC 0.48-0.52; earlier v2 benchmark 0.49-0.53 |
 | R001 area fraction | on | measured: weak on ISIC, partly on Pet | heavy dilation/erosion not caught on ISIC (wide size range); Pet `erode_heavy_25` AUROC 0.81, R001 top check in 8 of 13 |
 | R002 position | on | **measured, strong for relocation** | `relocate_heavy` 0.89, `relocate_far` 0.96; with R off both fall to 0.50 (ablation) |
 | R003 shape | on | rarely decisive | top check in at most 3 caught masks per variant |
