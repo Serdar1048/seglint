@@ -935,7 +935,7 @@ set the v0.1 (`ba5a682`) and v0.1.1 (`fca47ec`) code was run from temporary chec
 
 **v0.1.1c note (post hoc, outside the pre-registered test).** T005/T006 count as absolute only for
 their WARNING tier (near-certain: below 0.01% / from 99% of the image); their INFO tier (below
-0.1% / from 95%) moved to the uncertain, budget-limited group (`b3`, see `git log`). Measured on
+0.1% / from 95%) moved to the uncertain, budget-limited group (commit `9f3c638`). Measured on
 the same data:
 - **ISIC realistic `empty` and `full`:** visibility in the budget list stays 100% and the AUROC is
   unchanged. The list goes from 61 to 60 rows (absolute 31 -> 30, precision 49% -> 50%): one
