@@ -49,7 +49,7 @@ seglint demo
 
 This builds a small synthetic dataset with 10 planted defects (no download, no network). It then
 checks the dataset, writes an HTML report, and lists the planted defects next to what seglint
-reported. It takes about 2-3 s. Every planted defect is reported by its expected check. The report
+reported. It takes a few seconds. Every planted defect is reported by its expected check. The report
 of this demo is [docs/sample_report.html](docs/sample_report.html):
 
 ![The seglint report for the demo dataset](docs/img/sample_report.png)
@@ -58,7 +58,7 @@ On your own data (`data/{train,val}/{images,masks}`, or `--images DIR --masks DI
 
 ```bash
 seglint check data/ --report report.html     # one offline HTML file
-seglint check data/ --budget 30              # all absolute findings + the 30 most suspicious others
+seglint check data/ --budget 30              # all absolute findings + the 30 most suspicious uncertain samples
 seglint check data/ --sensitivity strict     # strict (k=2.5) | balanced (k=3.5, default) | relaxed (k=5.0)
 seglint calibrate data/ -o seglint.toml      # write thresholds + frozen statistics, with comments
 seglint check data/ --explain-config         # every effective setting and where it comes from

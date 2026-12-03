@@ -27,7 +27,7 @@ for f in result.findings[:3]:
     print(f.check_id, f.severity.name, f.sample_id, f.message)
 
 print(result.failed)  # True when a finding reaches fail_on ("error" by default)
-print(result.budget["summary"])  # absolute findings + the 30 most suspicious other samples
+print(result.budget["summary"])  # absolute findings + the 30 most suspicious uncertain samples
 print(result.dataset_profile["border_touch"])
 
 result.write_report("demo/report_api.html")

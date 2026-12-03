@@ -825,7 +825,8 @@ seglint judges a mask on its own (absolute) and relative to the rest of the data
 Image-mask agreement is out of scope. The leakage checks L001-L004 stay as a secondary
 "dataset hygiene" module. Absolute findings are *suspicious*; relative findings are *extreme
 relative to this dataset* or *unusual for this dataset*, never "error" or "wrong": a rare but
-correct mask is exactly what the R checks list.
+correct mask is exactly what the R checks list. (The budget classes "absolute" and "uncertain"
+are a separate split: absolute there means a definite or near-certain defect; see `--budget` below.)
 
 Numbers in this part: "dev set" = 300 ISIC 2018 Task 1 samples (seed 9001, disjoint from the
 benchmark sets), used only to sanity-check these checks; the defaults below were fixed first
@@ -1110,9 +1111,9 @@ clears the per-check `relative_k_*` overrides (one flag moves every relative che
 `calibrate` it chooses the k written to the file. It has no effect on absolute checks.
 
 **`--budget N`** (revised in v0.1.1, post hoc): **every sample with an absolute finding + the N
-most suspicious relative/geometric samples.** Absolute findings are never cut by the budget; N only
+most suspicious uncertain samples.** Absolute findings are never cut by the budget; N only
 limits the second list. The output says so, for example "40 samples with absolute findings + the
-30 most suspicious relative/geometric samples", and counts the absolute findings by kind (for
+30 most suspicious uncertain samples", and counts the absolute findings by kind (for
 example "12 empty mask (T001), 3 mask fills the image (T006)"). The report shows the same counts
 at the top.
 - **Absolute checks** (`review.ABSOLUTE_IDS`, since v0.1.1b; T005/T006 split in v0.1.1c):
@@ -1132,7 +1133,7 @@ at the top.
 - **Not absolute here:** T002 and T004 report per split (pseudo ids), so they are never sample
   rows. L004 is dataset hygiene and is ranked with the rest.
 - **JSON:** `budget.absolute_rows` (all), `budget.absolute_by_check`, `budget.n_absolute`,
-  `budget.summary`, `budget.rule`; `budget.rows` holds the min(N, remaining) relative/geometric
+  `budget.summary`, `budget.rule`; `budget.rows` holds the min(N, remaining) uncertain
   rows; `rank` restarts at 1 in each list.
 - **Why:** In the final perturbation benchmark all 30 empty masks got a T001 WARNING, but only 73%
   of them made the 30-row list (63% for image-filling masks). The rarity-first ranking put rarer

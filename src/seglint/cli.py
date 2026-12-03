@@ -35,7 +35,7 @@ from seglint.review import (
 
 app = typer.Typer(
     name="seglint",
-    help="Model-free linter for image segmentation datasets.",
+    help="A health check for segmentation masks that never needs a model or the images' content.",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -61,7 +61,7 @@ def main(
         ),
     ] = False,
 ) -> None:
-    """Model-free linter for image segmentation datasets."""
+    """A health check for segmentation masks that never needs a model or the images' content."""
 
 
 def _stdout_pipe_closed(exc: OSError) -> bool:
@@ -373,7 +373,7 @@ def _print_budget(block: dict) -> None:
     n_below = sum(1 for r in rows if r["below_threshold"])
     table = Table(
         "#", "sample", "status", "suspicion", "z/k", "why",
-        title=f"Relative/geometric review list (budget {budget})",
+        title=f"Uncertain review list (budget {budget})",
     )  # fmt: skip
     for r in rows:
         why = r["why"]

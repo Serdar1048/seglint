@@ -93,7 +93,7 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
 <section id="budget">
 {% if budget_view.absolute_rows %}
 <h2>Absolute findings: all {{ budget_view.absolute_rows|length }} samples (never cut by --budget)</h2>
-<p class="note" id="budget-rule">{{ budget_view.summary }}. --budget {{ budget_view.budget }} limits only the relative/geometric list below.<br>
+<p class="note" id="budget-rule">{{ budget_view.summary }}. --budget {{ budget_view.budget }} limits only the uncertain list below.<br>
 By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label }} ({{ a.check }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>
 <table id="absolute-list">
 <tr><th>#</th><th>sample</th><th>checks</th><th>severity</th><th>message</th><th>panels</th></tr>

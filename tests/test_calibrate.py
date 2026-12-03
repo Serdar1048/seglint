@@ -259,7 +259,7 @@ def _budget_run(root, tmp_path, n, extra=()):
 
 
 def test_budget_returns_exactly_n_flagged_first(rel_root, tmp_path):
-    # all absolute rows + exactly `budget` relative/geometric rows (absolute ones are never cut)
+    # all absolute rows + exactly `budget` uncertain rows (absolute ones are never cut)
     data, r = _budget_run(rel_root, tmp_path, 10)
     b = data["budget"]
     assert b["n_absolute"] == len(b["absolute_rows"]) > 0
@@ -275,7 +275,7 @@ def test_budget_fills_with_below_threshold_rows(rel_root, tmp_path):
     base = tmp_path / "base.json"
     runner.invoke(app, ["check", *ds_args(rel_root), "--json", str(base), "-q"])
     flagged = {i["sample_id"] for i in json.loads(base.read_text())["issues"]}
-    # the relative/geometric part: flagged samples that are not in the absolute list
+    # the uncertain part: flagged samples that are not in the absolute list
     first, _ = _budget_run(rel_root, tmp_path, 1)
     absolute = {x["sample_id"] for x in first["budget"]["absolute_rows"]}
     others = flagged - absolute

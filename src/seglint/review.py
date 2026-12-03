@@ -249,7 +249,7 @@ def budget_summary(rows: list[dict[str, Any]], budget: int, sensitivity_ignored:
     """The `--budget` block of the JSON output.
 
     Rule: every sample with an absolute finding (`absolute_rows`, never cut) + the `budget` most
-    suspicious of the remaining samples (`rows`: relative/geometric findings first, then
+    suspicious of the remaining samples (`rows`: samples with uncertain findings first, then
     below-threshold fill). `rows` holds exactly min(budget, remaining samples) entries. Both lists
     keep the ranking order; `rank` restarts at 1 in each list."""
     absolute = [dict(r) for r in rows if r["tier"] == "absolute"]
@@ -267,9 +267,9 @@ def budget_summary(rows: list[dict[str, Any]], budget: int, sensitivity_ignored:
     ]
     return {
         "budget": budget,
-        "rule": "all absolute findings + the `budget` most suspicious relative/geometric samples",
+        "rule": "all absolute findings + the `budget` most suspicious uncertain samples",
         "summary": f"{len(absolute)} samples with absolute findings + the {len(top)} most "
-        "suspicious relative/geometric samples",
+        "suspicious uncertain samples",
         "n_absolute": len(absolute),
         "absolute_by_check": by_check,
         "absolute_rows": absolute,
