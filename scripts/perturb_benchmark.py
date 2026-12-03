@@ -960,7 +960,7 @@ def analyze_final(args: argparse.Namespace) -> None:
             "caught_warning": warn(pos_ids) / n if n else None,
             "caught_any": anyf(pos_ids) / n if n else None,
             "auroc": a, "auroc_ci95": [float(lo), float(hi)], "verdict": verdict,
-            "expected": sorted(expected), "held": verdict in expected,
+            "expected": sorted(expected), "held": (verdict in expected) if n else None,
             "precision_at_30": prec30,
             "originals_warning": warn(neg_ids) / len(neg_ids),
             "originals_any": anyf(neg_ids) / len(neg_ids),
@@ -982,11 +982,12 @@ def analyze_final(args: argparse.Namespace) -> None:
     for r in results:
         lo, hi = r["auroc_ci95"]
         top = ", ".join(f"{c} {k}" for c, k in r["top_check"].items()) or "-"
+        held = "n/a (not measurable)" if r["held"] is None else ("yes" if r["held"] else "**no**")
         lines.append(
             f"| {r['variant']} | {r['scope']} | {r['n_perturbed']} ({r['n_invalid']}) "
             f"| {_pct(r['caught_warning'])} | {_pct(r['caught_any'])} "
             f"| {r['auroc']:.2f} [{lo:.2f}, {hi:.2f}] | {r['verdict']} "
-            f"| {' / '.join(r['expected'])} | {'yes' if r['held'] else '**no**'} "
+            f"| {' / '.join(r['expected'])} | {held} "
             f"| {_pct(r['precision_at_30'])} | {top} |"
         )
     o = results[0] if results else None
