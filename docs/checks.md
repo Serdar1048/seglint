@@ -209,7 +209,11 @@ than the stride can be dropped; specks defined relative to the image area are al
 - Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 0 flagged; injection (12
   disks) 98/98 injectable.
 
-### G002 - speckle noise (WARNING from 3 specks per class, else INFO)
+### G002 - speckle noise (WARNING from 3 specks per class; 1-2 specks INFO only when extreme for this dataset)
+> **Current behaviour:** 3 or more specks in a class are a WARNING everywhere. 1-2 specks give an
+> INFO only when the class's speck count is extreme relative to this dataset (relative tier); see
+> "What changed in G001-G005" below. The measurements in this section were taken before that tier.
+
 - Catches: components with area <= `max(4, speckle_max_area_frac * grid area)` (grid pixels).
 - Threshold: `speckle_max_area_frac = 1e-4` (spec default). Measured ISIC flag rate by value: 0
   (only the 4 px floor) 15.3%, 1e-5 15.7%, 3e-5 16.2%, 1e-4 16.4%, 3e-4 16.5%, 1e-3 16.5%. The
@@ -225,7 +229,12 @@ than the stride can be dropped; specks defined relative to the image area are al
   (5 specks of 3e-5 of the area) 100/100; 2x2 px specks at true size: 80/100 with the 1024 px
   analysis grid, 100/100 without.
 
-### G003 - small holes (INFO; WARNING when the holes cover >= 0.2% of the class area)
+### G003 - small holes (WARNING when the holes cover >= 0.2% of the class area; below it INFO only when extreme for this dataset)
+> **Current behaviour:** a small-hole share of at least 0.2% of the class area is a WARNING. Below
+> it, a finding (INFO) is raised only when the share is extreme relative to this dataset (relative
+> tier); see "What changed in G001-G005" below. The measurements in this section were taken before
+> that tier.
+
 - Catches: holes inside a class with area <= `small_hole_max_area_frac * grid area`, found via
   the `findContours` (RETR_CCOMP) hierarchy, exact area from the complement's components.
 - Threshold: `small_hole_max_area_frac = 5e-4`. Measured ISIC flag rate by value: 1e-5 15.8%,
@@ -964,13 +973,13 @@ dataset-profile fact and G005 is experimental, both off by default), G001/G002/T
   a dataset this broad has no extreme area in the relative sense; the absolute T005/T006 cover
   the absurd ends. R001 is meant for datasets with a narrow area distribution.
 - Measured: synthetic recall 6/6 (3 tiny, 3 huge), 0/140 clean flagged, both seeds.
-- **Review (log vs logit scale; measurement only, not applied).** The area fraction lives in
-  [0, 1] but is judged on a log scale, whose upper limit exp(median + k*scale) is unbounded: with a
+- **Review that led to the v0.1.1 change (log vs logit scale; measured while the scale was still
+  log).** The area fraction lives in [0, 1] but was judged on a log scale, whose upper limit exp(median + k*scale) is unbounded: with a
   wide spread it passes 100% and the high side can never fire. Not an arithmetic error, but a scale
   that ignores the upper bound. Logit, log(p / (1 - p)), respects both bounds. Same k = 3.5, same
   scale floor 0.2, per-class statistics:
 
-  | Data | log (current): range, low/high flags | logit: range, low/high flags |
+  | Data | log (before v0.1.1): range, low/high flags | logit (since v0.1.1): range, low/high flags |
   |---|---|---|
   | ISIC dev, class 1 (n 300; p1 0.7%, median 13.0%, p99 76.8%) | 0.14%-100% (unclipped 1253%), 0/0 | 0.06%-97.4%, 0/0 |
   | Pet, class 1 pet (n 7367; median 27.5%, max 94.7%) | 3.2%-100% (unclipped 236%), 41/0 | 1.8%-88.7%, 11/8 |
@@ -978,8 +987,9 @@ dataset-profile fact and G005 is experimental, both off by default), G001/G002/T
 
   ISIC: R001 is not discriminative on either scale. Lesion size varies too much (0.7%-88% of the
   image), so no area is extreme relative to this dataset. Pet: logit makes the high side reachable
-  (0 → 8 on class 1) but flags fewer masks in total (41 → 19 on class 1). The scale is left as it
-  is (log) until a decision is made; the probe script is not part of the repository.
+  (0 → 8 on class 1) but flags fewer masks in total (41 → 19 on class 1). At the time the scale was
+  left as it was (log) until a decision was made; v0.1.1 then switched R001 to logit (commit
+  `fca47ec`). The probe script is not part of the repository.
 
 ### R002 - centroid position extreme for this dataset (INFO / WARNING)
 - Measures: centroid x and y separately (identity scale, both tails); the larger deviation is
@@ -1068,7 +1078,7 @@ dataset-profile fact and G005 is experimental, both off by default), G001/G002/T
 All in `seglint/relative.py`; thresholds stay in `Config.thresholds`.
 - `MEASURES: dict[str, MeasureSpec]`: `area_frac`, `centroid_x`, `centroid_y`, `solidity`,
   `elongation`, `object_count`, `hole_share`, `speck_count` (group, ClassFeatures attribute, transform, tail, label).
-- `robust_stats(values, transform="identity"|"log"|"log1p", min_scale=0.0, source="class") -> RobustStats | None`
+- `robust_stats(values, transform="identity"|"log"|"log1p"|"logit", min_scale=0.0, source="class") -> RobustStats | None`
   with `n`, `median` (own unit), `scaled_mad` (raw), `scale` (effective), `scale_rule`,
   `transform`, `percentiles {1,5,25,50,75,95,99}` (own unit), `source`.
 - `measure_stats(records, cfg, measure) -> {class_id: RobustStats, None: global RobustStats}`
