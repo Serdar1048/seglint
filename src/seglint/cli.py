@@ -37,8 +37,8 @@ from seglint.review import (
 app = typer.Typer(
     name="seglint",
     help=(
-        "A model-free health check for segmentation masks: finds broken masks and duplicate "
-        "images before training."
+        "A model-free health check for segmentation masks: flags masks that look broken and "
+        "duplicate images before training."
     ),
     no_args_is_help=True,
     add_completion=False,
@@ -84,8 +84,8 @@ def main(
         ),
     ] = False,
 ) -> None:
-    """A model-free health check for segmentation masks: finds broken masks and duplicate
-    images before training."""
+    """A model-free health check for segmentation masks: flags masks that look broken and
+    duplicate images before training."""
 
 
 def _stdout_pipe_closed(exc: OSError) -> bool:
