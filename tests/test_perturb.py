@@ -9,6 +9,8 @@ import numpy as np
 import pytest
 
 _PATH = Path(__file__).resolve().parents[1] / "scripts" / "perturb_benchmark.py"
+if not _PATH.exists():  # scripts/ is not in the source archive (sdist)
+    pytest.skip("needs the repository's scripts/ folder", allow_module_level=True)
 _spec = importlib.util.spec_from_file_location("perturb_benchmark", _PATH)
 pb = importlib.util.module_from_spec(_spec)
 sys.modules["perturb_benchmark"] = pb

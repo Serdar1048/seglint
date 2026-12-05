@@ -5,12 +5,15 @@ import importlib.util
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import seglint
 
 from .conftest import write_pair
 
 _PATH = Path(__file__).resolve().parent.parent / "scripts" / "diagnose_small_masks.py"
+if not _PATH.exists():  # scripts/ is not in the source archive (sdist)
+    pytest.skip("needs the repository's scripts/ folder", allow_module_level=True)
 _spec = importlib.util.spec_from_file_location("diagnose_small_masks", _PATH)
 dm = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dm)

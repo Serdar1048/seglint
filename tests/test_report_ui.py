@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from seglint.checks.base import _REGISTRY, load_builtin_checks
@@ -136,6 +137,8 @@ def test_every_check_has_a_description_and_valid_settings():
 
 
 def test_catalog_and_docs_list_the_same_checks():
+    if not (ROOT / "docs" / "checks.md").exists():  # docs/ is not in the source archive
+        pytest.skip("needs the repository's docs/ folder")
     docs = (ROOT / "docs" / "checks.md").read_text(encoding="utf-8")
     headed = {
         c

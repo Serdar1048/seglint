@@ -44,6 +44,11 @@ path = "src/seglint/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/seglint"]
 
+[tool.hatch.build.targets.sdist]
+# Only what is needed to build, test and read the package; docs/, scripts/, .github/ and local
+# notes stay out of the source archive.
+include = ["src/", "tests/", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"

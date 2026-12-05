@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import pytest
 from typer.testing import CliRunner
 
 import seglint
@@ -65,6 +66,8 @@ def test_timing_line_and_quiet(tmp_path):
 
 def _script():
     path = Path(__file__).resolve().parent.parent / "scripts" / "time_report.py"
+    if not path.exists():  # scripts/ is not in the source archive (sdist)
+        pytest.skip("needs the repository's scripts/ folder")
     spec = importlib.util.spec_from_file_location("time_report", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

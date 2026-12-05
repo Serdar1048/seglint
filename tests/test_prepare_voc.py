@@ -11,6 +11,8 @@ from PIL import Image
 import seglint
 
 _PATH = Path(__file__).resolve().parent.parent / "scripts" / "prepare_voc.py"
+if not _PATH.exists():  # scripts/ is not in the source archive (sdist)
+    pytest.skip("needs the repository's scripts/ folder", allow_module_level=True)
 _spec = importlib.util.spec_from_file_location("prepare_voc", _PATH)
 pv = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pv)
