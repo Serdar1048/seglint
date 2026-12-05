@@ -89,6 +89,8 @@ class Config:
     # Component analysis runs on masks downscaled (nearest-neighbour) so the longer side is at
     # most this many pixels; 0 disables downscaling. Areas stay relative, see docs/checks.md.
     analysis_max_side: int = 1024
+    # Example cards per check in the HTML report (and files per check for --export-examples).
+    max_examples: int = 50
     # Profile checks (G004 border contact, T003 resolution outliers) are off by default; their
     # facts appear in the dataset profile instead. True turns them back on as findings.
     include_profile_checks: bool = False
@@ -139,7 +141,7 @@ def parse_palette(raw: Any) -> dict[tuple[int, int, int], int]:
 
 _TOP_KEYS = {"ignore_index", "mask_suffix", "classes", "binary", "allow_empty_masks",
              "thresholds", "background_index", "analysis_max_side", "include_profile_checks",
-             "experimental"}  # fmt: skip
+             "experimental", "max_examples"}  # fmt: skip
 
 
 def _apply(cfg: Config, data: dict[str, Any], source: str) -> None:
@@ -157,6 +159,9 @@ def _apply(cfg: Config, data: dict[str, Any], source: str) -> None:
         if "analysis_max_side" in data:
             cfg.analysis_max_side = max(0, int(data["analysis_max_side"]))
             cfg.sources["analysis_max_side"] = source
+        if "max_examples" in data:
+            cfg.max_examples = max(0, int(data["max_examples"]))
+            cfg.sources["max_examples"] = source
     except (TypeError, ValueError) as e:
         raise ConfigError(f"invalid config value: {e}") from e
     if "classes" in data:
@@ -257,7 +262,7 @@ def effective_values(cfg: Config) -> list[tuple[str, Any, str]]:
     rows: list[tuple[str, Any, str]] = []
     for key in ("ignore_index", "mask_suffix", "binary", "background_index", "analysis_max_side",
                 "allow_empty_masks", "classes", "experimental",
-                "include_profile_checks"):  # fmt: skip
+                "include_profile_checks", "max_examples"):  # fmt: skip
         rows.append((key, getattr(cfg, key), source_of(cfg, key)))
     for f in fields(Thresholds):
         v = getattr(cfg.thresholds, f.name)

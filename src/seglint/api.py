@@ -278,7 +278,7 @@ class Result:
         self,
         path: PathLike,
         *,
-        max_examples: int = 50,
+        max_examples: int | None = None,
         review_checks: Sequence[str] = (),
         review_limit: int | None = 30,
         full_path: bool = False,
@@ -288,7 +288,8 @@ class Result:
 
         Args:
             path: Output file.
-            max_examples: Example cards per check.
+            max_examples: Example cards per check (default: ``config.max_examples``, 50 unless
+                seglint.toml sets ``max_examples``).
             review_checks: Check ids for the merged "samples to verify by hand" list.
             review_limit: Rows of that list (None: all).
             full_path: Show the full dataset path in the header (default: folder name only).
@@ -299,6 +300,8 @@ class Result:
             Report statistics (cards, bytes, ...).
         """
         label = self._full_label if full_path else self._label
+        if max_examples is None:
+            max_examples = self.config.max_examples
         t0 = time.perf_counter()
         info = _write_report(
             self._pipeline,
@@ -319,9 +322,11 @@ class Result:
         self.timing["report_s"] = time.perf_counter() - t0
         return info
 
-    def export_examples(self, folder: PathLike, max_examples: int = 50) -> list[Path]:
-        """Write image | mask | overlay PNGs of the suspicious examples into ``folder``."""
-        return _export_examples(self._pipeline, self.config, Path(folder), max_examples)
+    def export_examples(self, folder: PathLike, max_examples: int | None = None) -> list[Path]:
+        """Write image | mask | overlay PNGs of the suspicious examples into ``folder``
+        (``max_examples`` per check; default ``config.max_examples``)."""
+        n = self.config.max_examples if max_examples is None else max_examples
+        return _export_examples(self._pipeline, self.config, Path(folder), n)
 
 
 def check(

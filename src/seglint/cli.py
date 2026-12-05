@@ -259,7 +259,15 @@ def check(
         bool, typer.Option("--report-full-path", help="Show the full dataset path in the report.")
     ] = False,
     json_out: Annotated[Path | None, typer.Option("--json", help="Write JSON report.")] = None,
-    max_examples: Annotated[int, typer.Option("--max-examples")] = 50,
+    max_examples: Annotated[
+        int | None,
+        typer.Option(
+            "--max-examples",
+            min=0,
+            help="Example cards per check in the report (default 50, or max_examples in "
+            "seglint.toml).",
+        ),
+    ] = None,
     config_file: ConfigOpt = None,
     coco_json: CocoOpt = None,
     sensitivity: SensitivityOpt = None,
@@ -310,6 +318,9 @@ def check(
     except SeglintError as e:
         raise _fail(str(e)) from e
     res = result._pipeline
+    if max_examples is not None:  # the flag wins over max_examples in seglint.toml
+        result.config.max_examples, result.config.sources["max_examples"] = max_examples, "cli"
+    max_examples = result.config.max_examples
     if result.budget and ignored_sensitivity:
         result.budget["overrides_sensitivity"] = ignored_sensitivity
     budget_block = result.budget
@@ -334,6 +345,8 @@ def check(
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e
         written.append(f"report: {report} ({info['file_bytes'] / 1e6:.1f} MB)")
+        if info["file_bytes"] > REPORT_HINT_BYTES and not quiet:
+            err_console.print(size_hint(info["file_bytes"]))
     if export_examples is not None:
         try:
             files = result.export_examples(export_examples, max_examples)
@@ -361,6 +374,13 @@ def check(
         console.print(timing_line(result.timing))
     if result.failed:
         raise typer.Exit(1)
+
+
+REPORT_HINT_BYTES = 10_000_000  # a larger report gets a one-line hint
+
+
+def size_hint(n_bytes: int) -> str:
+    return f"hint: report is {n_bytes / 1e6:.1f} MB; use --max-examples or --budget to shrink it"
 
 
 def timing_line(timing: dict) -> str:
