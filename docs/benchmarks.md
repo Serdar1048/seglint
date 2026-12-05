@@ -1282,3 +1282,49 @@ counts (person: median 2, p25 1, p75 3) the scaled MAD of the logs is about 1.03
 times exp(3.5 x 1.03) gives about 73. Applying the ignore rule to R004 would not help: nearly every VOC
 object touches the band. A possible change (not made): a different transform or an upper bound on
 the scale for object counts.
+
+## External reference check (post-hoc)
+
+**Source.** Zhang et al., "Automatic Skin Lesion Segmentation Using Deep Fully Convolutional
+Networks" ([arXiv:1807.06466](https://arxiv.org/abs/1807.06466)), excluded 4 ISIC 2018 Task 1
+training images for bad ground truth: the lesion in the mask is not one continuous region. This
+list was noticed **after** all the runs above; nothing in seglint was set with it in mind.
+
+**Run.** The committed code with every threshold at its default (`--mask-suffix _segmentation
+--binary` only make the ISIC masks readable), all 2594 samples, `--budget 30 --json`. No HTML
+report was used.
+
+| Sample | Checks (severity) | Highest | Review-list rank (budget 30) | In the list | Suspicion | Position by suspicion (of 494) |
+|---|---|---|---:|---|---:|---:|
+| ISIC_0015251 | R003 solidity 0.44 (WARNING), G003 486 small holes (WARNING) | WARNING | 1 | yes | 0.9998 | 1-4 (tie) |
+| ISIC_0015353 | R003 solidity 0.18 (WARNING), G003 3031 small holes (WARNING), R004 4 objects (INFO) | WARNING | 3 | yes | 0.9996 | 5 |
+| ISIC_0012356 | G003 1722 small holes (WARNING), R003 solidity 0.63 (INFO), R004 3 objects (INFO) | WARNING | 6 | yes | 0.9990 | 10-12 (tie) |
+| ISIC_0015013 | R004 3 objects (INFO), G003 small-hole share 0.19% (INFO), R003 solidity 0.76 (INFO) | INFO | 115 | no | 0.9977 | 32-35 (tie) |
+
+- *Suspicion* is the score the review list sorts by (after severity): for the sample's strongest
+  ranked check, the share of all 2594 scanned samples with a lower score of that check (ties count
+  half), as defined in [report.md](report.md).
+- *Position by suspicion* places the sample among the 494 samples with at least one ranked finding
+  (L002 alone is not ranked). The review list sorts by severity first, so ISIC_0015013 (INFO only)
+  comes after all 101 samples with a WARNING: rank 115, outside the 30.
+- No absolute (definite) finding was raised for any of the 4, so the list has no absolute rows
+  and the 30 places are all relative ones. G001 (more than 10 components) did not fire on any of
+  them; the fragmentation shows up as low solidity (R003), many holes (G003) and an unusual object
+  count (R004).
+
+**Random expectation (illustrative).** If the 30 places were drawn at random from the 2594
+samples, the number of these 4 in the list is hypergeometric (N = 2594, K = 4, n = 30): expected
+4 x 30 / 2594 = 0.046; P(at least 1) = 0.045, P(at least 3) = 5.5e-6. This is illustrative only:
+the checks target exactly this failure type, so the null is not purely random.
+
+**Limits.**
+- Only 4 samples.
+- A paper's visual exclusion is an independent judgement, but not a definitive reference; other
+  masks with the same defect may not have been listed.
+- The paper's criterion (a fragmented lesion) is exactly what seglint's fragmentation and shape
+  checks look for; this is the case they are built for, not a test of other error types.
+- The list was noticed after the runs (post-hoc), not chosen in advance.
+- This is not a recall estimate; there is no complete list of bad ISIC masks to compare with.
+- 21.2% of ISIC samples have some finding
+  ([Flag rates next to ISIC](#flag-rates-next-to-isic)), so being flagged at all carries limited
+  information; the review-list rank says more.
