@@ -177,7 +177,7 @@ no ISIC data. If you use the data, cite:
   [arXiv:1902.03368](https://arxiv.org/abs/1902.03368).
 - P. Tschandl, C. Rosendahl, H. Kittler, "The HAM10000 dataset, a large collection of
   multi-source dermatoscopic images of common pigmented skin lesions", Scientific Data 5, 180161
-  (2018).
+  (2018), [doi:10.1038/sdata.2018.161](https://doi.org/10.1038/sdata.2018.161).
 
 ## License
 
