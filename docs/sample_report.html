@@ -108,7 +108,7 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <body>
 <header>
 <h1>seglint report</h1>
-<div class="meta">dataset: data &middot; 2026-12-05 18:07 &middot; seglint 0.2.0
+<div class="meta">dataset: data &middot; 2026-12-05 21:23 &middot; seglint 0.2.0
 &middot; 56 samples
 &middot; splits: train, val &middot; sensitivity: balanced (k = 3.5) &middot; budget: not set</div>
 </header>
@@ -1062,7 +1062,7 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div>
 </details>
 <p class="note" id="clean-checks">Checks that ran and found nothing: L002, L004, R003, S002, S004, S005, S006, S007, S008, T002, T004, T005</p>
-<p class="note" id="limits"><strong>Limits.</strong> seglint judges masks without looking at the image content. It cannot catch errors that are visible only against the image: a shifted or slightly too large mask, a coarse polygon, or the mask of another image. A clean report is not proof of correct masks.</p>
+<p class="note" id="limits"><strong>Limits.</strong> seglint judges the masks, not the image content. It cannot catch errors that are visible only against the image: a shifted or slightly too large mask, a coarse polygon, or the mask of another image. A clean report is not proof of correct masks.</p>
 </footer>
 </section>
 </main>

@@ -264,7 +264,7 @@ def test_footer_has_command_config_hint_and_limits():
     html, _ = render_report(_mixed(), Config(), "mydata")
     assert '<code id="command">seglint check mydata --report report.html</code>' in html
     assert "--explain-config" in html and "seglint.toml" in html
-    assert 'id="limits"' in html and "without looking at the image content" in html
+    assert 'id="limits"' in html and "seglint judges the masks, not the image content" in html
     html, _ = render_report(_mixed(), Config(), "mydata", command="seglint check x -q")
     assert '<code id="command">seglint check x -q</code>' in html
 

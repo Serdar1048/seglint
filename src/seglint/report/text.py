@@ -189,7 +189,7 @@ TEXT: dict[str, str] = {
     "[thresholds] small_hole_warn_area_frac = 0.004) and run the command again. "
     "seglint check --explain-config prints every value and where it comes from; "
     "seglint calibrate proposes values for your data.",
-    "footer_limits": "seglint judges masks without looking at the image content. It cannot "
+    "footer_limits": "seglint judges the masks, not the image content. It cannot "
     "catch errors that are visible only against the image: a shifted or slightly too large mask, "
     "a coarse polygon, or the mask of another image. A clean report is not proof of correct "
     "masks.",
