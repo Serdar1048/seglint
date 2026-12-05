@@ -62,6 +62,8 @@ All notable changes to seglint are listed here. The format follows
   over several runs.
 - `scripts/prepare_voc.py` arranges Pascal VOC 2012 in layout A. VOC 2012 is now a second,
   pre-registered dataset in docs/benchmarks.md (flag rates only; it has no ground truth).
+- `scripts/diagnose_small_masks.py`: flag rates per check in equal-count bins of mask size, hole
+  and speck sizes, and a what-if for absolute hole-size floors (analysis only).
 - S004 (unreadable file) is listed with the checks that ran. It is emitted while files are
   loaded, so it was missing from that list before.
 - Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a
