@@ -13,7 +13,7 @@ prints Markdown tables:
    holes of at least 3, 5 or 10 px counted. Nothing is changed in seglint; the relative INFO tier
    is not recomputed for these rows.
 
-    python scripts/diagnose_small_masks.py C:/datasets/isic2018 --mask-suffix _segmentation \
+    python scripts/diagnose_small_masks.py <ISIC_ROOT> --mask-suffix _segmentation \
         --binary --workers 8 --label "ISIC 2018" >> bench_out/small_mask_diagnosis.md
 """
 

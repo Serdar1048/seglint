@@ -6,7 +6,7 @@ and is deleted). Stages come from Result.timing (time.perf_counter): discovery, 
 total scan, report writing. Prints a Markdown table with the median of each stage and the machine
 info; --json also writes the raw numbers. One machine, one setup: not a general speed claim.
 
-    python scripts/time_report.py C:/datasets/isic --binary --workers 8 --runs 3
+    python scripts/time_report.py <ISIC_ROOT> --mask-suffix _segmentation --binary --workers 8
 """
 
 from __future__ import annotations

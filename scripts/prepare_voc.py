@@ -13,8 +13,8 @@ with hard links (no copy, same drive) or, with --copy or when a link fails, copi
 folder is only read. Masks are palette PNGs whose pixel values are the class ids; 255 marks the
 "void" border and difficult regions (seglint's default ignore_index).
 
-    python scripts/prepare_voc.py C:/datasets/voc2012/VOCdevkit/VOC2012 C:/datasets/voc_prepared
-    seglint check C:/datasets/voc_prepared --classes C:/datasets/voc_prepared/classes.json
+    python scripts/prepare_voc.py <VOC>/VOCdevkit/VOC2012 <VOC_PREPARED>
+    seglint check <VOC_PREPARED> --classes <VOC_PREPARED>/classes.json
 """
 
 from __future__ import annotations
