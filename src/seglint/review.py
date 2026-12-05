@@ -118,6 +118,40 @@ def majority_warnings(result: PipelineResult, cfg) -> list[dict[str, Any]]:
     return out
 
 
+BINARY_HINT = (
+    "All sampled masks contain only 0 and 255. 255 is treated as 'ignore' by default; if 255 "
+    "means foreground, run with --binary."
+)
+
+
+def binary_hint(result: PipelineResult, cfg) -> list[dict[str, Any]]:
+    """Information note (not a finding) for masks that hold only the values 0 and 255 while
+    --binary is off and the ignore index was left at its default 255: such masks are usually
+    binary masks saved as 0/255, which seglint would read as background plus 'ignore'.
+
+    Raised when every readable single-channel mask has no class other than 0 and at least one
+    mask has 255-valued pixels (class pixel counts leave the ignore index out, so the pixels
+    they miss are the 255 pixels). Not raised when the user set ignore_index, classes or a
+    palette, or turned on --binary."""
+    if cfg.binary or cfg.ignore_index != 255 or cfg.palette or 255 in cfg.classes:
+        return []
+    if "ignore_index" in cfg.sources or "binary" in cfg.sources:
+        return []
+    records = [r for r in result.records if r.valid_labels]
+    if not records:
+        return []
+    with_255 = 0
+    for r in records:
+        if set(r.class_pixel_counts) - {0}:
+            return []
+        if r.height * r.width > sum(r.class_pixel_counts.values()):
+            with_255 += 1
+    if not with_255:
+        return []
+    return [{"kind": "binary_hint", "n_masks": len(records), "n_with_255": with_255,
+             "message": BINARY_HINT}]  # fmt: skip
+
+
 def absolute_counts(issues) -> list[dict[str, Any]]:
     """Per absolute check: how many samples it flagged, most frequent first."""
     seen: dict[str, set[str]] = {}

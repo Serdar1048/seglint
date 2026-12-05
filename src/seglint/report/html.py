@@ -807,6 +807,7 @@ def start_view(
     ]
     kinds = absolute_counts(issues)
     items: list[dict] = []
+    def_link = unc_link = None
     if leak_n:
         txt = TEXT["start_leak"].format(n=leak_n, tiers=leak_tiers)
         items.append({"level": leak_level, "text": txt, "link": "pairs"})
@@ -814,11 +815,14 @@ def start_view(
         k_txt = ", ".join(f"{a['samples']} {a['label']} ({a['check']})" for a in kinds)
         n = len(_samples_of(definite, ids))
         worst = "ERROR" if any(i.severity == Severity.ERROR for i in definite) else "WARNING"
+        def_link = (
+            "absolute-list" if budget and budget.get("absolute_rows") else f"tab={worst.lower()}"
+        )
         items.append(
             {
                 "level": worst,
                 "text": TEXT["start_definite"].format(n=n, kinds=k_txt),
-                "link": "absolute-list" if budget and budget.get("absolute_rows") else "findings",
+                "link": def_link,
             }
         )
     n_unc = len(_samples_of(uncertain, ids))
@@ -827,7 +831,9 @@ def start_view(
             txt = TEXT["start_uncertain_budget"].format(n=n_unc, budget=budget["budget"])
             link = "budget"
         else:
-            txt, link = TEXT["start_uncertain"].format(n=n_unc), "findings"
+            top = Severity(max(int(i.severity) for i in uncertain)).name.lower()
+            txt, link = TEXT["start_uncertain"].format(n=n_unc), f"tab={top}"
+        unc_link = link
         items.append({"level": "WARNING", "text": txt, "link": link})
     if hyg_n:
         txt = TEXT["start_hygiene"].format(n=hyg_n, tiers=hyg_tiers)
@@ -859,11 +865,83 @@ def start_view(
     return {
         "definite_clean": definite_clean,
         "items": items[:3],
+        "definite_link": def_link,
+        "uncertain_link": unc_link,
         "definite": def_groups,
         "n_definite": len(_samples_of(definite, ids)),
         "uncertain": unc_groups,
         "n_uncertain": n_unc,
     }
+
+
+SEVERITIES = ("ERROR", "WARNING", "INFO")
+
+
+def severity_counts(issues: Sequence[Issue]) -> dict[str, int]:
+    """Findings per severity: the one source of the tab numbers and the overview counters."""
+    c = Counter(i.severity.name for i in issues)
+    return {s: c.get(s, 0) for s in SEVERITIES}
+
+
+def severity_panels(
+    result: PipelineResult,
+    sections: Sequence[dict],
+    pair_checks: Collection[str],
+    shown_by_check: Counter[str],
+    checks_run: Collection[str],
+) -> list[dict]:
+    """One panel per severity: the findings of that severity grouped by check (catalog order),
+    each group with its example cards (the cards already selected per check; no new images).
+    The first group of a check carries the `check-<id>` anchor."""
+    order = {cid: n for n, cid in enumerate(CHECK_INFO)}
+    by_sc = Counter((i.severity.name, i.check_id) for i in result.issues)
+    total = Counter(i.check_id for i in result.issues)
+    cards: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for sec in sections:
+        for c in sec["cards"]:
+            cards[(c["issue"].severity.name, sec["id"])].append(c)
+    ran = sorted(set(checks_run), key=lambda c: (order.get(c, 999), c))
+    seen: set[str] = set()
+    panels = []
+    for sev in SEVERITIES:
+        groups = []
+        for cid in sorted({c for s, c in by_sc if s == sev}, key=lambda c: (order.get(c, 999), c)):
+            info = CHECK_INFO.get(cid)
+            groups.append(
+                {
+                    "id": cid,
+                    "name": check_name(cid),
+                    "means": info.means if info else "",
+                    "n": by_sc[(sev, cid)],
+                    "cards": cards[(sev, cid)],
+                    "anchor": f"check-{cid}" if cid not in seen else f"check-{cid}-{sev.lower()}",
+                    "total": total[cid],
+                    "shown": shown_by_check[cid],
+                    "pair": cid in pair_checks,
+                }
+            )
+            seen.add(cid)
+        n = sum(g["n"] for g in groups)
+        empty = None
+        if not n:
+            ids = [c for c in ran if c.startswith("S")] if sev == "ERROR" else ran
+            key = "tab_empty_error" if sev == "ERROR" else "tab_empty"
+            empty = (
+                TEXT[key].format(sev=sev, ids=_id_ranges(ids))
+                if ids
+                else TEXT["tab_empty_none"].format(sev=sev)
+            )
+        panels.append(
+            {
+                "sev": sev,
+                "key": sev.lower(),
+                "groups": groups,
+                "n": n,
+                "n_images": sum(len(g["cards"]) for g in groups),
+                "empty": empty,
+            }
+        )
+    return panels
 
 
 def _fmt_value(v: object) -> str:
@@ -1260,7 +1338,7 @@ def render_report(
     ratios = [c["ratio"] for sec in sections for c in sec["cards"] if c["ratio"] is not None]
     slider_max = max(1.5, math.ceil(max(ratios) * 10) / 10) if ratios else None
 
-    sev_counts = Counter(i.severity.name for i in result.issues)
+    sev_counts = severity_counts(result.issues)
     splits = sorted(
         {s.split for s in result.samples if s.split}
         | {str(i.data["split_b"]) for i in result.issues if is_pair(i) and i.data.get("split_b")}
@@ -1296,10 +1374,15 @@ def render_report(
         date=_dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         n_samples=len(result.samples),
         absolute_kinds=absolute_counts(result.issues),
-        warnings=list(warnings),
+        warnings=[w for w in warnings if w.get("kind") != "binary_hint"],
         skipped_junk=skipped_junk,
         n_issues=len(result.issues),
-        sev={s.name: sev_counts.get(s.name, 0) for s in reversed(list(Severity))},
+        sev=sev_counts,
+        sev_panels=severity_panels(result, sections, pair_checks, shown_by_check, checks_run),
+        review_n=(
+            budget_view["returned"] if budget_view else (len(review_all) if review_checks else None)
+        ),
+        notes=[w for w in warnings if w.get("kind") == "binary_hint"],
         sections=sections,
         summary=summary,
         pair_cards=pair_cards,

@@ -28,6 +28,7 @@ from seglint.report.html import dataset_label, write_report
 from seglint.report.json_out import build_report, class_stats, write_json
 from seglint.review import (
     absolute_counts,
+    binary_hint,
     dataset_normal,
     majority_warnings,
     stats_for,
@@ -313,7 +314,10 @@ def check(
         result.budget["overrides_sensitivity"] = ignored_sensitivity
     budget_block = result.budget
     for w in result.warnings:
-        err_console.print(f"[yellow]warning:[/yellow] {w['message']}")
+        if w.get("kind") == "binary_hint":  # information, not a finding
+            err_console.print(f"[cyan]note:[/cyan] {w['message']}")
+        else:
+            err_console.print(f"[yellow]warning:[/yellow] {w['message']}")
     # Write every file before printing to stdout, so that a reader closing the pipe early
     # (`seglint check ... | head -1`) cannot stop a file from being written.
     written: list[str] = []
@@ -494,7 +498,7 @@ def demo(
     res = run.result
     stats, skipped = stats_for(res, run.cfg)
     normal = dataset_normal(res, run.cfg, stats, skipped, None, None)
-    notices = majority_warnings(res, run.cfg)
+    notices = binary_hint(res, run.cfg) + majority_warnings(res, run.cfg)
     report = root / "report.html"
     write_report(res, run.cfg, dataset_label(data, None, False), report,
                  checks_run=run.check_ids, dataset_normal=normal,

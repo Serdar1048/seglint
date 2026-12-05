@@ -1192,6 +1192,24 @@ findings and exit code are unchanged. It is not emitted when the relative checks
   defects are a minority.
 - **calibrate:** writes `majority_warn_fraction` with a comment.
 
+# Note for masks that hold only 0 and 255
+
+Some masks hold only the values 0 and 255, which usually means binary masks saved as 0/255.
+seglint shows a note for them when all of these hold:
+- every readable single-channel mask has no class other than 0;
+- at least one mask has pixels with the value 255;
+- `--binary` is off;
+- the user did not set `ignore_index`, a `palette` or a class 255.
+
+The note is: "All sampled masks contain only 0 and 255. 255 is treated as 'ignore' by default; if
+255 means foreground, run with --binary." It appears in the terminal (as `note:`), in the JSON
+`warnings` list (`kind: binary_hint`, `n_masks`, `n_with_255`, `message`) and in a box at the top
+of the report's Overview.
+
+It is information, not a finding: severities, counts and the exit code are unchanged.
+- **Why:** Without `--binary`, the 255 pixels count as "ignore", so the masks look empty. On ISIC
+  2018 Task 1 without `--binary`, all 2594 masks got T001 (empty mask, WARNING).
+
 # Evidence status per check (final perturbation benchmark, v0.1 defaults)
 
 From the final controlled perturbation benchmark (`docs/benchmarks.md`, "Final perturbation

@@ -37,6 +37,22 @@ All notable changes to seglint are listed here. The format follows
   - the strength slider is explained;
   - a per-check k of 0 is shown with the k it falls back to;
   - the samples and findings columns are merged into one.
+- **The report is split into tabs.**
+  - The first page holds only the summary and "Where to start".
+  - `ERROR (n)`, `WARNING (n)` and `INFO (n)` show the findings of one severity, grouped by
+    check. Each group has a table of its findings, its example cards and a "Show 30 more"
+    button.
+  - Further tabs: Review list, Duplicates & leakage, This dataset's normal, Checks reference,
+    Reproduce.
+  - The selected tab is kept in the URL (`#tab=warning`), so the browser's back button works.
+  - The tabs can be used with the keyboard.
+  - Without JavaScript and in print, all sections are shown one after another.
+  - Card headers show the split only when there is one.
+- **New note for masks that hold only 0 and 255.** If `--binary` and `ignore_index` were not
+  set, seglint says that 255 is read as "ignore", and that `--binary` reads it as foreground.
+  The note appears in the terminal, the JSON warnings and the report. It is not a finding.
+- S004 (unreadable file) is listed with the checks that ran. It is emitted while files are
+  loaded, so it was missing from that list before.
 - Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a
   test keeps it in step with docs/checks.md. All report text is in `seglint/report/text.py`.
 

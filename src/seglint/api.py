@@ -42,6 +42,7 @@ from seglint.report.html import write_report as _write_report
 from seglint.report.json_out import build_report
 from seglint.review import (
     absolute_counts,
+    binary_hint,
     budget_summary,
     dataset_normal,
     majority_warnings,
@@ -166,7 +167,10 @@ def _run(
     )
     report_s004 = id_selected("S004", sel, ign) and run_checks
     result = run_pipeline(found.samples, checks, cfg, report_s004, workers=workers)
-    return _Run(cfg, found.layout, result, tuple(c.id for c in checks), found.skipped_junk)
+    # S004 is not a registered check: the pipeline emits it while loading files, so it ran
+    # whenever it was selected (it must still be listed with the checks that ran)
+    ids = sorted({c.id for c in checks} | ({"S004"} if report_s004 else set()))
+    return _Run(cfg, found.layout, result, tuple(ids), found.skipped_junk)
 
 
 # ------------------------------------------------------------------------------ public API
@@ -394,7 +398,7 @@ def check(
         skipped_junk=run.skipped_junk,
         fail_on=threshold,
         dataset_normal=normal,
-        warnings=majority_warnings(res, run.cfg),
+        warnings=binary_hint(res, run.cfg) + majority_warnings(res, run.cfg),
         budget=block,
         _pipeline=res,
         _label=_dataset_label(_p(path), _p(images), False),

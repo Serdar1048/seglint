@@ -32,6 +32,30 @@ TEXT: dict[str, str] = {
     'Relative findings mean "extreme relative to this dataset", not "error".',
     "severity_help": "ERROR = structure or leakage problem; WARNING = likely defect; "
     "INFO = worth a look.",
+    # tabs
+    "tabs_label": "Report sections",
+    "tab_overview": "Overview",
+    "tab_review": "Review list",
+    "tab_duplicates": "Duplicates & leakage",
+    "tab_normal": "This dataset's normal",
+    "tab_checks": "Checks reference",
+    "tab_reproduce": "Reproduce",
+    "sev_tab_title": "{sev} findings ({n})",
+    "sev_tab_help": "Grouped by check, most suspicious first.",
+    "images_note": "Images are shown for the highest-scoring examples of each check ({n} of {m}).",
+    "group_count": "{n} {sev} finding(s)",
+    "group_images": "Images: showing the {shown} highest-scoring of {total} suspicious findings "
+    "of this check (all severities).",
+    "group_pair_images": "Images of these pairs are in the Duplicates & leakage tab.",
+    "tab_empty_error": "No ERROR findings. Structural checks that ran: {ids}.",
+    "tab_empty": "No {sev} findings. Checks that ran: {ids}.",
+    "tab_empty_none": "No {sev} findings.",
+    "review_none": "No review list: run with --budget N (the N most suspicious samples) or "
+    "--review-checks.",
+    "dup_empty": "No duplicate images found.",
+    "normal_empty": "Not available in this report (the relative statistics were not computed).",
+    "note_title": "Note",
+    "go_tab": "Open the {tab} tab",
     # where to start
     "start_title": "Where to start",
     "start_leak": "{n} duplicate pair(s) or identical file(s) across splits ({tiers}): the same "
@@ -93,10 +117,6 @@ TEXT: dict[str, str] = {
     "source_cli": "command line",
     "k_fallback": "{v} (uses relative_k = {k})",
     # findings list
-    "findings_title": "All findings",
-    "findings_help": "Ordered like the review list: most severe first, then most suspicious "
-    "(how rare the score is among the scanned samples). Filters apply to this list and to the "
-    "example cards.",
     "findings_count": "{shown} of {total} findings match",
     "findings_more": "Show {n} more",
     "findings_col_sev": "severity",
@@ -123,10 +143,6 @@ TEXT: dict[str, str] = {
     "filter_strength_title": "Hides relative findings whose distance from the normal is below t "
     "times the threshold; it can only tighten, because findings under the current threshold are "
     "not in this page.",
-    "examples_title": "Examples per check",
-    "examples_help": "Image, mask and overlay of the highest-scoring findings of each check. "
-    "The mask panel shows the mask as stored (one class: white on black; several classes: their "
-    "colours, light gray = ignore); the overlay colours each class on the image.",
     # mask panel captions
     "mask_binary": "white = {label}",
     "mask_binary_ignore": ", light gray = ignore ({v})",

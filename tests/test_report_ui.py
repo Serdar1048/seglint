@@ -194,9 +194,9 @@ def test_findings_list_has_every_finding_ordered_and_filterable():
     pair = next(r for r in rows if r["c"] == "L002")
     assert pair["b"] == "train/s4" and pair["sp"] == "train train"
     assert all(r["a"] for r in rows if r["c"] in {"S003", "G001"})  # cards exist -> linked
-    for marker in ('id="f-class"', 'id="f-more"', 'id="findings-table"', "<option>1</option>"):
+    for marker in ('id="f-class"', 'class="more gmore"', 'class="ftable"', "<option>1</option>"):
         assert marker in html
-    assert "limit += PAGE" in html  # paged, so a long list does not freeze the page
+    assert "g.limit += PAGE" in html  # paged per group, so a long list does not freeze the page
 
 
 def test_findings_payload_is_compact_without_losing_text():
