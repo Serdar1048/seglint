@@ -1244,16 +1244,19 @@ adds this section. Samples flagged per check:
 | G001 | 0 | 0 | 129 (4.4%) | 129 (4.4%) |
 | G002 | 0 | 0 | 930 (31.9%), 923 WARNING | 3 (0.1%), 1 WARNING |
 | G003 | 319 (12.3%), 95 WARNING | 319 (12.3%), 95 WARNING | 539 (18.5%), 485 WARNING | 16 (0.5%), 1 WARNING |
-| L002 | 40 (1.5%) | 40 (1.5%) | 0 | 0 |
-| L004 | 10 (0.4%) | 10 (0.4%) | 0 | 0 |
+| L002 | 81 (3.1%), 34 WARNING | 81 (3.1%), 34 WARNING | 0 | 0 |
+| L004 | 20 (0.8%) | 20 (0.8%) | 0 | 0 |
 | R001 | 3 (0.1%) | 3 (0.1%) | 29 (1.0%) | 29 (1.0%) |
 | R002 | 146 (5.6%) | 146 (5.6%) | 101 (3.5%) | 101 (3.5%) |
 | R003 | 39 (1.5%) | 39 (1.5%) | 93 (3.2%) | 93 (3.2%) |
 | R004 | 9 (0.3%) | 9 (0.3%) | 79 (2.7%) | 79 (2.7%) |
 | T005 | 0 | 0 | 3 (0.1%) | 3 (0.1%) |
 | T006 | 9 (0.3%) | 9 (0.3%) | 8 (0.3%) | 8 (0.3%) |
-| **any finding** | 521 (20.1%) | 521 (20.1%) | 1339 (46.0%) | 385 (13.2%) |
-| **most severe WARNING or ERROR** | 116 (4.5%) | 116 (4.5%) | 1176 (40.4%) | 145 (5.0%) |
+| **any finding** | 549 (21.2%) | 549 (21.2%) | 1339 (46.0%) | 385 (13.2%) |
+| **most severe WARNING or ERROR** | 130 (5.0%) | 130 (5.0%) | 1176 (40.4%) | 145 (5.0%) |
+
+Samples are counted as in "Flag rates next to ISIC": a sample counts once, under its most severe
+finding, and both samples of a duplicate pair count.
 
 - **ISIC is unchanged:** the JSON output (583 findings, the review list and the dataset normals)
   is byte-identical before and after. With `--binary` an ISIC mask holds no ignore pixel.
