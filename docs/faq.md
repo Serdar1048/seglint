@@ -15,6 +15,7 @@ Each entry: what you see, why, and what to do.
 - [The report is very large](#the-report-is-very-large)
 - [Exit code 141 when piping the output](#exit-code-141-when-piping-the-output)
 - ["unknown config keys"](#unknown-config-keys)
+- [A note says some files were not used](#a-note-says-some-files-were-not-used)
 
 ## Every sample is S001 / S002
 
@@ -166,3 +167,18 @@ seglint key. seglint stops instead of ignoring it.
 
 **Fix:** compare with the key tables in [configuration.md](configuration.md#all-keys).
 `seglint check <DATASET> --explain-config` prints every key seglint knows.
+
+## A note says some files were not used
+
+**You see:** for example `note: 2 image(s) have more than one mask file: img4: used img4.png,
+not used img4_mask.png; ... Hint: only one mask per image is read; merge masks or use separate
+runs.`, or the same for one image name with several extensions.
+
+**Why:** images and masks are paired by name. When several files have the same pairing name
+(`img4.png` and `img4_mask.png` as masks of `img4.jpg`, or `img4.jpg` and `img4.png` as images),
+seglint uses the first in sorted order and leaves the others out. The note lists the count and up
+to 3 examples. It is information, not a finding: it changes no count, no exit code and no review
+list. It also appears at the top of the report's Overview tab; `-q` hides it in the terminal.
+
+**Fix:** merge several masks of one image into one class-index mask, or check the files in
+separate runs; rename or remove duplicate image files.

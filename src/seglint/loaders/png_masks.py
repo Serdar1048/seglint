@@ -82,15 +82,23 @@ def _pairs(
     mask_root: Path,
     split: str | None,
     mask_suffix: str,
+    duplicates: list[dict] | None = None,
 ) -> list[Sample]:
+    """Pair images and masks by name. When several files share a pairing name, the first in
+    sorted order is used and the others are recorded in `duplicates` (a notice, not a finding)."""
     prefix = f"{split}/" if split else ""
+    dup_img: dict[str, list[Path]] = {}
+    dup_mask: dict[str, list[Path]] = {}
 
     def rel_key(p: Path, root: Path) -> str:
         return p.relative_to(root).with_suffix("").as_posix()
 
     img_by_key: dict[str, Path] = {}
     for p in images:
-        img_by_key.setdefault(rel_key(p, img_root).lower(), p)
+        k = rel_key(p, img_root).lower()
+        if k in img_by_key:
+            dup_img.setdefault(k, []).append(p)
+        img_by_key.setdefault(k, p)
     suffixes = ([mask_suffix] if mask_suffix else []) + [
         s for s in COMMON_MASK_SUFFIXES if s != mask_suffix
     ]
@@ -112,11 +120,25 @@ def _pairs(
         if k not in mask_by_key:
             mask_by_key[k] = p
             mask_orig[k] = raw
+        else:
+            dup_mask.setdefault(k, []).append(p)
     samples = []
     for k in sorted(set(img_by_key) | set(mask_by_key)):
         ip = img_by_key.get(k)
         sid = rel_key(ip, img_root) if ip else mask_orig[k]
         samples.append(Sample(f"{prefix}{sid}", split, ip, mask_by_key.get(k)))
+    if duplicates is not None:
+        for kind, extra, used, root in (("mask", dup_mask, mask_by_key, mask_root),
+                                        ("image", dup_img, img_by_key, img_root)):  # fmt: skip
+            for k in sorted(extra):
+                ip = img_by_key.get(k)
+                sid = rel_key(ip, img_root) if ip else mask_orig.get(k, k)
+                duplicates.append({
+                    "kind": kind,
+                    "sample": f"{prefix}{sid}",
+                    "used": prefix + used[k].relative_to(root).as_posix(),
+                    "ignored": [prefix + q.relative_to(root).as_posix() for q in extra[k]],
+                })  # fmt: skip
     return samples
 
 
@@ -133,6 +155,7 @@ def discover(
     counted in ``LoadResult.skipped_junk``.
     """
     junk = 0
+    dups: list[dict] = []
 
     def files(d: Path) -> list[Path]:
         nonlocal junk
@@ -149,8 +172,8 @@ def discover(
         for d in (images, masks):
             if not d.is_dir():
                 raise DatasetNotFoundError(f"directory not found: {d}")
-        s = _pairs(files(images), files(masks), images, masks, None, mask_suffix)
-        return LoadResult(s, "C", skipped_junk=junk)
+        s = _pairs(files(images), files(masks), images, masks, None, mask_suffix, dups)
+        return LoadResult(s, "C", skipped_junk=junk, duplicates=dups)
     if path is None:
         raise DatasetNotFoundError(
             "no dataset given: seglint check <DATASET>, or --images DIR --masks DIR"
@@ -171,6 +194,7 @@ def discover(
                     d / "masks",
                     d.name,
                     mask_suffix,
+                    dups,
                 )
     elif layout == "B":
         ir, mr = path / "images", path / "masks"
@@ -187,13 +211,14 @@ def discover(
                 dm,
                 name,
                 mask_suffix,
+                dups,
             )
     else:
         ir, mr = path / "images", path / "masks"
         if not (ir.is_dir() and mr.is_dir()):
             raise DatasetNotFoundError(f"layout C needs {ir} and {mr} (or --images/--masks)")
-        samples = _pairs(files(ir), files(mr), ir, mr, None, mask_suffix)
-    return LoadResult(samples, layout, splits, skipped_junk=junk)
+        samples = _pairs(files(ir), files(mr), ir, mr, None, mask_suffix, dups)
+    return LoadResult(samples, layout, splits, skipped_junk=junk, duplicates=dups)
 
 
 # --- pixel loading -------------------------------------------------------------------------

@@ -143,7 +143,7 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <noscript><p class="note">{{ t.findings_noscript }}</p></noscript>
 
 <section id="tab-overview" class="tabpanel active" role="tabpanel" aria-labelledby="tab-btn-overview" data-tab="overview" tabindex="0">
-{% for n in notes %}<div class="info-panel" id="binary-hint" role="note"><strong>{{ t.note_title }}:</strong> {{ n.message }}</div>
+{% for n in notes %}<div class="info-panel" id="{{ n.kind|replace('_', '-') }}{% if n.files %}-{{ n.files }}{% endif %}" role="note"><strong>{{ t.note_title }}:</strong> {{ n.message }}</div>
 {% endfor %}
 <section id="overview" class="panel-box" aria-label="summary">
 <p class="headline">{% if overview.flagged %}{{ t.overview_headline.format(flagged=overview.flagged, n=overview.n, pct=overview.pct) }}{% else %}{{ t.overview_none.format(n=overview.n) }}{% endif %}</p>

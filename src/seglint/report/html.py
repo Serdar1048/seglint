@@ -40,7 +40,7 @@ from seglint.pipeline import PipelineResult
 from seglint.profile import profile_lines
 from seglint.relative import MEASURES
 from seglint.report.text import MEASURE_MEANING, TEXT, source_label
-from seglint.review import absolute_counts, is_absolute, suspicion_scores
+from seglint.review import NOTE_KINDS, absolute_counts, is_absolute, suspicion_scores
 
 THUMB = 256  # long side, pixels
 JPEG_QUALITY = 80
@@ -1374,7 +1374,7 @@ def render_report(
         date=_dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         n_samples=len(result.samples),
         absolute_kinds=absolute_counts(result.issues),
-        warnings=[w for w in warnings if w.get("kind") != "binary_hint"],
+        warnings=[w for w in warnings if w.get("kind") not in NOTE_KINDS],
         skipped_junk=skipped_junk,
         n_issues=len(result.issues),
         sev=sev_counts,
@@ -1382,7 +1382,7 @@ def render_report(
         review_n=(
             budget_view["returned"] if budget_view else (len(review_all) if review_checks else None)
         ),
-        notes=[w for w in warnings if w.get("kind") == "binary_hint"],
+        notes=[w for w in warnings if w.get("kind") in NOTE_KINDS],
         sections=sections,
         summary=summary,
         pair_cards=pair_cards,

@@ -46,6 +46,7 @@ from seglint.review import (
     binary_hint,
     budget_summary,
     dataset_normal,
+    duplicate_notes,
     majority_warnings,
     rank_samples,
     stats_for,
@@ -68,6 +69,7 @@ class _Run:
     result: PipelineResult
     check_ids: tuple[str, ...] = ()
     skipped_junk: int = 0
+    duplicates: list[dict] = field(default_factory=list)  # unused same-name files (notice)
 
 
 def _p(x: PathLike | None) -> Path | None:
@@ -174,7 +176,7 @@ def _run(
     # S004 is not a registered check: the pipeline emits it while loading files, so it ran
     # whenever it was selected (it must still be listed with the checks that ran)
     ids = sorted({c.id for c in checks} | ({"S004"} if report_s004 else set()))
-    return _Run(cfg, found.layout, result, tuple(ids), found.skipped_junk)
+    return _Run(cfg, found.layout, result, tuple(ids), found.skipped_junk, found.duplicates)
 
 
 # ------------------------------------------------------------------------------ public API
@@ -193,7 +195,8 @@ class Result:
         fail_on: The severity from which :attr:`failed` is true.
         dataset_normal: "What is normal in this dataset" (statistics per measure and class,
             k, reference, dataset profile).
-        warnings: Notices such as the majority notice (findings are not affected).
+        warnings: Notices such as the majority notice, the 0/255 note and unused same-name
+            files ("duplicate_files"); findings, counts and the budget are not affected.
         budget: The ``--budget`` block, or None when no budget was requested.
         timing: Wall-clock seconds (``time.perf_counter``) per stage: ``discovery_s``,
             ``pass1_s``, ``pass2_s``, ``total_s`` (the whole :func:`check` call), plus
@@ -418,7 +421,9 @@ def check(
         skipped_junk=run.skipped_junk,
         fail_on=threshold,
         dataset_normal=normal,
-        warnings=binary_hint(res, run.cfg) + majority_warnings(res, run.cfg),
+        warnings=duplicate_notes(run.duplicates)
+        + binary_hint(res, run.cfg)
+        + majority_warnings(res, run.cfg),
         budget=block,
         timing=res.timing,
         _pipeline=res,

@@ -147,6 +147,38 @@ def binary_hint(result: PipelineResult, cfg) -> list[dict[str, Any]]:
              "message": BINARY_HINT}]  # fmt: skip
 
 
+NOTE_KINDS = ("binary_hint", "duplicate_files")  # information notes, never findings
+DUPLICATE_HINTS = {
+    "mask": "only one mask per image is read; merge masks or use separate runs",
+    "image": "only one image per name is used; rename or remove the other files",
+}
+DUPLICATE_WHAT = {
+    "mask": "{n} image(s) have more than one mask file",
+    "image": "{n} image name(s) exist as more than one file (different extensions)",
+}
+
+
+def duplicate_notes(duplicates: list[dict]) -> list[dict[str, Any]]:
+    """Information notes (not findings) for files that discovery did not use because another
+    file had the same pairing name: several masks for one image, or one image name with several
+    extensions. One note per kind, with the count and the first 3 examples."""
+    out = []
+    for kind in ("mask", "image"):
+        items = [d for d in duplicates if d["kind"] == kind]
+        if not items:
+            continue
+        examples = "; ".join(
+            f"{d['sample']}: used {d['used']}, not used {', '.join(d['ignored'])}"
+            for d in items[:3]
+        )
+        more = f" (and {len(items) - 3} more)" if len(items) > 3 else ""
+        what = DUPLICATE_WHAT[kind].format(n=len(items))
+        message = f"{what}: {examples}{more}. Hint: {DUPLICATE_HINTS[kind]}."
+        out.append({"kind": "duplicate_files", "files": kind, "n": len(items),
+                    "examples": items[:3], "message": message})  # fmt: skip
+    return out
+
+
 def absolute_counts(issues) -> list[dict[str, Any]]:
     """Per absolute check: how many samples it flagged, most frequent first."""
     seen: dict[str, set[str]] = {}

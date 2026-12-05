@@ -340,7 +340,10 @@ def check(
     quiet: Annotated[
         bool,
         typer.Option(
-            "-q", "--quiet", help="Print no summary tables; errors and notes are still printed."
+            "-q",
+            "--quiet",
+            help="Print no summary tables and no note about unused same-name files; errors, "
+            "warnings and the 0/255 note are still printed.",
         ),
     ] = False,
 ) -> None:
@@ -381,7 +384,10 @@ def check(
         result.budget["overrides_sensitivity"] = ignored_sensitivity
     budget_block = result.budget
     for w in result.warnings:
-        if w.get("kind") == "binary_hint":  # information, not a finding
+        if w.get("kind") == "duplicate_files":  # information, not a finding; -q hides it
+            if not quiet:
+                err_console.print(f"[cyan]note:[/cyan] {w['message']}")
+        elif w.get("kind") == "binary_hint":  # information, not a finding
             err_console.print(f"[cyan]note:[/cyan] {w['message']}")
         else:
             err_console.print(f"[yellow]warning:[/yellow] {w['message']}")

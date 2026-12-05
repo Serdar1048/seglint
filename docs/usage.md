@@ -203,12 +203,13 @@ usage or input problem. A finding is a suspicion, so exit code 1 does not prove 
 ## What is not supported
 
 - **More than one mask per image** (one file per instance or per class): only one mask per
-  image name is read; the others are ignored without a message. Merge them into one class-index
-  mask first.
+  image is read, the first in sorted file-name order. A note lists how many images have extra
+  masks, with up to 3 examples (see [faq.md](faq.md#a-note-says-some-files-were-not-used)).
+  Merge the masks into one class-index mask first.
 - **Images and masks in the same folder**: put them into `images/` and `masks/`.
 - **3D volumes** (NIfTI, DICOM) and video.
 - **Two image files with the same name and different extensions** (`img1.jpg`, `img1.png`): only
-  one of them is used.
+  one of them is used (the first in sorted order), and the same note says which.
 - **Errors that are visible only against the image** (a shifted mask, a coarse polygon, the mask
   of another image): seglint does not look at the image content, by design. See
   [the README](../README.md#what-it-cannot-catch).

@@ -70,7 +70,7 @@ seglint check [OPTIONS] [PATH]
 | `--sensitivity` | text | - | strict (k=2.5) \| balanced (k=3.5, default) \| relaxed (k=5.0): how far from the dataset's normal a mask must be to count as extreme. |
 | `--budget` | integer >= 1 | - | Return the N most suspicious samples (below-threshold ones fill the list). Wins over --sensitivity. |
 | `--explain-config` | flag | off | Print every effective config value with its source and exit 0 (no scan). |
-| `-q`, `--quiet` | flag | off | Print no summary tables; errors and notes are still printed. |
+| `-q`, `--quiet` | flag | off | Print no summary tables and no note about unused same-name files; errors, warnings and the 0/255 note are still printed. |
 
 ## seglint demo
 
