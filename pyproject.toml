@@ -26,7 +26,7 @@ dependencies = [
     "opencv-python-headless",
     "Pillow",
     "typer",
-    "rich",
+    "rich>=13.0,<16",
     "jinja2",
     "tomli>=2.0; python_version < '3.11'",
 ]
