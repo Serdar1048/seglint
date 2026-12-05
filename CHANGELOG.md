@@ -4,7 +4,7 @@ All notable changes to seglint are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - unreleased
 
 ### Changed
 
@@ -68,6 +68,19 @@ All notable changes to seglint are listed here. The format follows
   loaded, so it was missing from that list before.
 - Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a
   test keeps it in step with docs/checks.md. All report text is in `seglint/report/text.py`.
+- In "Definite defects", T006 (mask fills the image) carries the note "(an object can
+  legitimately fill the image)". Its severity is unchanged.
+
+### Added
+
+- **`--max-examples N`** and the `max_examples` key in seglint.toml: the most example cards per
+  check in the report and per check in `--export-examples`. The default (50) is unchanged.
+- A report larger than 10 MB prints one hint: "report is X MB; use --max-examples or --budget to
+  shrink it" (not with `-q`).
+- **A second dataset:** Pascal VOC 2012 (2913 samples, 21 classes, ignore index 255) is measured
+  in docs/benchmarks.md with a pre-registration, flag rates next to ISIC, calibrate output and
+  runtime. VOC has no ground truth, so these are flag rates, not error rates; it is outside the
+  target domain (medical segmentation).
 
 ### Fixed (found on a second dataset; a post-hoc behaviour change)
 
@@ -80,6 +93,18 @@ All notable changes to seglint are listed here. The format follows
   - ISIC 2018 results are byte-identical. On VOC, G002 flags 3 samples instead of 930 and G003
     16 instead of 539; every other check is unchanged (docs/benchmarks.md, "Post-hoc change:
     ignore pixels").
+
+### Packaging and cleanup
+
+- The source distribution holds only `src/`, `tests/`, README, LICENSE, CHANGELOG and
+  pyproject.toml. Tests that need `scripts/` or `docs/` are skipped when those are missing.
+- `rich>=13.0,<16`: rich 13.0 passes the full test suite, 12.6 fails the closed-pipe test.
+- Python 3.13 is tested in CI (Ubuntu and Windows) and listed in the classifiers.
+- Internal development labels are replaced in the docs and the code; the internal spec, the
+  coding-assistant instructions and the Turkish copy of the check reference are no longer in the
+  repository.
+- Unused functions removed: `hashing.image_hashes`, `png_masks._files`, `review.is_relative`.
+- docs/benchmarks.md says which run each G005 AUROC range comes from.
 
 ## [0.1.0] - 2026-12-03
 

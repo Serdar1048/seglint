@@ -11,7 +11,7 @@ Python API (the same checks and defaults as the command line)::
     seglint.calibrate("data/").write_toml("seglint.toml")
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from seglint.api import Calibration, Result, SeglintError, calibrate, check  # noqa: E402
 from seglint.models import Issue as Finding  # noqa: E402
