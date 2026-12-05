@@ -114,8 +114,10 @@ def _ann_area(a: dict) -> float:
 
 def discover_coco(coco_json: Path | None, images_dir: Path | None = None) -> LoadResult:
     """Samples for every image in the COCO file; `LoadResult.classes` maps index -> name."""
-    if coco_json is None or not coco_json.is_file():
-        raise CocoError(f"COCO annotation file not found: {coco_json} (use --coco-json FILE)")
+    if coco_json is None:
+        raise CocoError("no COCO annotation file given: use --coco-json FILE")
+    if not coco_json.is_file():
+        raise CocoError(f"COCO annotation file not found: {coco_json}")
     try:
         data = json.loads(coco_json.read_text(encoding="utf-8"))
         images, annotations, cats = data["images"], data["annotations"], data["categories"]

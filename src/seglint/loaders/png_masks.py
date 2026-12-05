@@ -151,7 +151,11 @@ def discover(
                 raise DatasetNotFoundError(f"directory not found: {d}")
         s = _pairs(files(images), files(masks), images, masks, None, mask_suffix)
         return LoadResult(s, "C", skipped_junk=junk)
-    if path is None or not path.is_dir():
+    if path is None:
+        raise DatasetNotFoundError(
+            "no dataset given: seglint check <DATASET>, or --images DIR --masks DIR"
+        )
+    if not path.is_dir():
         raise DatasetNotFoundError(f"dataset path not found: {path}")
     layout = layout or detect_layout(path)
     samples: list[Sample] = []

@@ -34,7 +34,8 @@ class S001(BaseCheck):
 
     def run_sample(self, ctx, sample, image, mask):
         if sample.mask_path is None and sample.ann_ref is None and sample.image_path is not None:
-            return [self.issue(sample, "image has no matching mask file (suspicious)", 1.0)]
+            msg = "image has no matching mask file (suspicious; other naming? see --mask-suffix)"
+            return [self.issue(sample, msg, 1.0)]
         return []
 
 
@@ -46,7 +47,8 @@ class S002(BaseCheck):
 
     def run_sample(self, ctx, sample, image, mask):
         if sample.image_path is None and (sample.mask_path or sample.ann_ref) is not None:
-            return [self.issue(sample, "mask has no matching image file (orphan mask)", 1.0)]
+            msg = "mask has no matching image file (orphan; other naming? see --mask-suffix)"
+            return [self.issue(sample, msg, 1.0)]
         return []
 
 
