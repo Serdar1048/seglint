@@ -1286,9 +1286,10 @@ the scale for object counts.
 
 ## External reference check (post-hoc)
 
-**Source.** Zhang et al., "Automatic Skin Lesion Segmentation Using Deep Fully Convolutional
-Networks" ([arXiv:1807.06466](https://arxiv.org/abs/1807.06466)), excluded 4 ISIC 2018 Task 1
-training images for bad ground truth: the lesion in the mask is not one continuous region. This
+**Source.** Xu and Hwang, "Automatic Skin Lesion Segmentation Using Deep Fully Convolutional
+Networks" ([arXiv:1807.06466](https://arxiv.org/abs/1807.06466), ISIC Challenge 2018), excluded 4
+ISIC 2018 Task 1 training images for poor quality ground truth: the segmented lesion is not a
+continuous region (section 2.1 and Fig. 1 of the paper). This
 list was noticed **after** all the runs above; nothing in seglint was set with it in mind.
 
 **Run.** The committed code with every threshold at its default (`--mask-suffix _segmentation
