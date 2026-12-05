@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
@@ -26,6 +27,8 @@ class PipelineResult:
     samples: list[Sample]
     records: list[SampleRecord] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
+    # wall-clock seconds per stage (time.perf_counter); never part of a comparison
+    timing: dict[str, float] = field(default_factory=dict, compare=False, repr=False)
 
 
 def _sha256(path) -> str:
@@ -293,7 +296,10 @@ def run_pipeline(
     workers: int = 1,
 ) -> PipelineResult:
     """Run pass 1 then pass 2; issues come back sorted by severity, then score (desc)."""
+    t0 = time.perf_counter()
     records, issues, ctx = run_pass1(samples, checks, cfg, report_load_errors, workers=workers)
+    t1 = time.perf_counter()
     issues += run_pass2(records, checks, ctx)
+    t2 = time.perf_counter()
     issues.sort(key=lambda i: (-int(i.severity), -i.score, i.check_id, i.sample_id))
-    return PipelineResult(list(samples), records, issues)
+    return PipelineResult(list(samples), records, issues, {"pass1_s": t1 - t0, "pass2_s": t2 - t1})

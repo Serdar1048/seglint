@@ -47,7 +47,9 @@ td.num,th.num{text-align:right}
 .detail-row dl{margin:2px 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}
 .detail-row dt{font-weight:600}.detail-row dd{margin:0}
 .thr{display:block;white-space:nowrap}
-.filters{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin:10px 0;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.filters{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:6px 12px;margin:10px 0}
+.filters details{margin:0}
+.fbody{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:6px}
 .filters label{font-size:13px}
 .filters [hidden]{display:none !important}
 .filters .strength-help{flex-basis:100%;margin:-4px 0 0}
@@ -55,7 +57,7 @@ td.num,th.num{text-align:right}
 .filters input[type=search]{min-width:200px}
 .sid{word-break:break-all}
 button.more{font:inherit;padding:5px 14px;border-radius:5px;border:1px solid var(--border);background:var(--soft);color:var(--fg);cursor:pointer}
-.card{background:var(--card);border:1px solid var(--border);border-radius:6px;margin:8px 0;padding:8px 12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;margin:8px 0;padding:8px 12px;scroll-margin-top:64px;min-width:0;overflow-wrap:anywhere}
 .card .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:6px}
 .panels{display:flex;flex-wrap:wrap;gap:6px}
 .panels figure{margin:0}
@@ -94,16 +96,19 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 .ok-msg{background:var(--card);border:1px solid var(--border);border-left:5px solid #1a7f37;border-radius:6px;padding:12px 16px}
 .fgroup{border-top:1px solid var(--border);margin-top:18px}
 .fgroup h3 .gcount{font-weight:400;color:var(--muted)}
+.ftable-wrap>summary{font-weight:400;color:var(--accent)}
+@keyframes flash{from{box-shadow:0 0 0 4px #f5b400}to{box-shadow:0 0 0 4px transparent}}
+.card.flash{animation:flash 2.5s ease-out}
 .counters a{text-decoration:none}
-@media (max-width:700px){main{padding:10px 10px 30px}header{padding:12px 12px 8px}.tabbar{padding:6px 10px}.tab.sev{font-size:14px;padding:5px 10px}.headline{font-size:17px}.filters{position:static}.filters input[type=search]{min-width:0;width:100%}}
-@media print{body{background:#fff;color:#000}header{background:#fff;color:#000;border-bottom:2px solid #000}.tabbar,.filters,button,.no-print{display:none !important}.js-tabs .tabpanel,.tabpanel{display:block !important}.fgroup .hidden,.card.hidden{display:block !important}.detail-row{display:table-row !important}.card,.panel-box,tr{break-inside:avoid}a{color:#000}.scroll{overflow:visible}}
+@media (max-width:700px){main{padding:10px 10px 30px}header{padding:12px 12px 8px}.tabbar{padding:6px 10px}.tab.sev{font-size:14px;padding:5px 10px}.headline{font-size:17px}.filters{position:static}.filters input[type=search]{min-width:0;width:100%}.panels{flex-direction:column}.panels figure{max-width:100%}.panels img{width:100%;max-width:256px}}
+@media print{body{background:#fff;color:#000}header{background:#fff;color:#000;border-bottom:2px solid #000}.tabbar,.filters,button,.ftable-wrap,.no-print{display:none !important}.js-tabs .tabpanel,.tabpanel{display:block !important}.fgroup .hidden,.card.hidden{display:block !important}.detail-row{display:table-row !important}.card,.panel-box,tr{break-inside:avoid}a{color:#000}.scroll{overflow:visible}}
 </style>
 <noscript><style>.detail-row{display:table-row !important}.js-only{display:none !important}</style></noscript>
 </head>
 <body>
 <header>
 <h1>seglint report</h1>
-<div class="meta">dataset: data &middot; 2026-12-05 14:39 &middot; seglint 0.1.0
+<div class="meta">dataset: data &middot; 2026-12-05 16:12 &middot; seglint 0.1.0
 &middot; 56 samples
 &middot; splits: train, val &middot; sensitivity: balanced (k = 3.5) &middot; budget: not set</div>
 </header>
@@ -120,6 +125,8 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 </nav>
 <main id="main">
 <div class="filters js-only" id="filters" hidden data-view="view" data-count="{shown} of {total} findings match" data-more="Show {n} more">
+<details id="f-det" open><summary>Filters</summary>
+<div class="fbody">
 <label>check <select id="f-check"><option value="">all</option>
 <option value="G001">G001 &middot; Fragmented mask</option><option value="G002">G002 &middot; Speckles</option><option value="G003">G003 &middot; Small holes</option><option value="L001">L001 &middot; Identical image file</option><option value="L003">L003 &middot; Near-duplicate image across splits (leakage)</option><option value="R001">R001 &middot; Unusual object size for this dataset</option><option value="R002">R002 &middot; Unusual object position for this dataset</option><option value="R004">R004 &middot; Unusual number of objects for this dataset</option><option value="S001">S001 &middot; Image without a mask</option><option value="S003">S003 &middot; Image and mask sizes differ</option><option value="T001">T001 &middot; Empty mask</option><option value="T006">T006 &middot; Mask covers (almost) the whole image</option></select></label>
 <select id="f-sev" hidden aria-hidden="true"><option value="">all</option><option>ERROR</option><option>WARNING</option><option>INFO</option></select>
@@ -132,6 +139,8 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <table hidden><thead id="ftable-head"><tr><th>sample</th><th>split</th><th>class</th><th>why it was flagged</th><th>example</th></tr></thead></table>
 <span class="note" id="f-count"></span>
 <p class="note strength-help" id="f-ratio-help">Slide right to keep only relative findings that are further past their threshold. It can only narrow the list: findings below the threshold are not in this page.</p></div>
+</details>
+</div>
 <script type="application/json" id="findings-data">{"fields":["s","c","id","b","sp","cl","m","w","a","r"],"names":{"G001":"Fragmented mask","G002":"Speckles","G003":"Small holes","L001":"Identical image file","L003":"Near-duplicate image across splits (leakage)","R001":"Unusual object size for this dataset","R002":"Unusual object position for this dataset","R004":"Unusual number of objects for this dataset","S001":"Image without a mask","S003":"Image and mask sizes differ","T001":"Empty mask","T006":"Mask covers (almost) the whole image"},"rows":[["ERROR","S003","train/img_007","","train","","image is 128x128 but mask is 64x64 (suspicious size mismatch)","","c10",null],["ERROR","S001","train/img_008","","train","","image has no matching mask file (suspicious)","","c9",null],["ERROR","L003","train/img_011","val/img_050","train val","","near-identical image pair: val/img_050 in another split (possible leakage) (pHash Hamming 0, dHash 0) (suspicious)","","c13",null],["WARNING","T001","train/img_001","","train","","mask has no foreground pixels (only background/ignore); suspicious unless negative samples are intentional (allow_empty_masks)","","c11",null],["WARNING","R004","train/img_005","","train","1","class 1 object count 12 is extreme relative to this dataset (median 1 in this class, normal range 1-2) (unusual for this dataset)","","c8",3.55],["WARNING","R002","train/img_006","","train","1","class 1 centroid x 0.16 is extreme relative to this dataset (median 0.50 in this class, normal range 0.39-0.60) (unusual for this dataset)","","c7",3.221],["WARNING","T006","train/img_002","","train","","mask covers 99.8% of the image; suspicious (is the background missing?)","covers 99.8% of the image (threshold 95%, WARNING from 99%)","c12",null],["WARNING","G003","train/img_003","","train","1","class 1 has 5 small hole(s) (\u003c= 8 px); possible annotation gaps (suspicious)","small holes cover 1.23% of class 1 (5 holes; WARNING from 0.2%)","c2",null],["WARNING","G002","train/img_004","","train","1","class 1 has 5 tiny component(s) (\u003c= 4 px on the 128x128 grid); possible speckle noise (suspicious)","5 tiny components in class 1 (WARNING from 3, size limit 4 px)","c1",null],["WARNING","G001","train/img_005","","train","1","class 1 is split into 12 components (limit 10); fragmented mask (suspicious)","12 components in class 1 (limit 10)","c0",null],["WARNING","R001","train/img_002","","train","1","class 1 area fraction 99.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)","","c5",11.739],["WARNING","R001","train/img_005","","train","1","class 1 area fraction 1.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)","","c6",2.69],["WARNING","L001","train/img_009","","train","","image is byte-identical to 1 other sample(s) in the same split (duplicate)","","c3",null],["WARNING","L001","train/img_010","","train","","image is byte-identical to 1 other sample(s) in the same split (duplicate)","","c4",null]]}</script>
 <noscript><p class="note">The full findings list needs JavaScript; the example cards below work without it.</p></noscript>
 
@@ -183,9 +192,8 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <p class="note images-note">Grouped by check, most suspicious first. Images are shown for the highest-scoring examples of each check (2 of 3).</p>
 <div class="filter-slot"></div>
 <section class="fgroup" id="check-S001" data-key="ERROR:S001" data-n="1">
-<h3><code>S001</code> Image without a mask <span class="gcount">&mdash; 1 ERROR finding(s)<span class="gshown"></span></span></h3>
+<h3><code>S001</code> Image without a mask <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">This image cannot be used for training or evaluation until it gets a mask.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c9" data-badges="S001:ERROR" data-split="train" data-cls="" data-text="train/img_008 image has no matching mask file (suspicious)">
 <div class="head"><span class="badge ERROR">✖ ERROR</span>
 <strong><code>S001</code> Image without a mask</strong><strong class="sid">train/img_008</strong>
@@ -205,12 +213,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-S003" data-key="ERROR:S003" data-n="1">
-<h3><code>S003</code> Image and mask sizes differ <span class="gcount">&mdash; 1 ERROR finding(s)<span class="gshown"></span></span></h3>
+<h3><code>S003</code> Image and mask sizes differ <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">The mask cannot line up with its image pixel for pixel.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c10" data-badges="S003:ERROR" data-split="train" data-cls="" data-text="train/img_007 image is 128x128 but mask is 64x64 (suspicious size mismatch)">
 <div class="head"><span class="badge ERROR">✖ ERROR</span>
 <strong><code>S003</code> Image and mask sizes differ</strong><strong class="sid">train/img_007</strong>
@@ -230,14 +241,21 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-L003" data-key="ERROR:L003" data-n="1">
-<h3><code>L003</code> Near-duplicate image across splits (leakage) <span class="gcount">&mdash; 1 ERROR finding(s)<span class="gshown"></span></span></h3>
+<h3><code>L003</code> Near-duplicate image across splits (leakage) <span class="gcount">&mdash; 1 finding, 0 with images<span class="gshown"></span></span></h3>
 <p class="note">Test or validation data leaks into training, so evaluation scores look better than they are.</p>
 <p class="note">Images of these pairs are in the Duplicates &amp; leakage tab. <a href="#pairs">Go there</a></p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 </section>
 <section id="tab-warning" class="tabpanel sevpanel" role="tabpanel" aria-labelledby="tab-btn-warning" data-tab="warning" data-sev="WARNING" tabindex="0">
@@ -245,9 +263,8 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <p class="note images-note">Grouped by check, most suspicious first. Images are shown for the highest-scoring examples of each check (11 of 11).</p>
 <div class="filter-slot"></div>
 <section class="fgroup" id="check-T001" data-key="WARNING:T001" data-n="1">
-<h3><code>T001</code> Empty mask <span class="gcount">&mdash; 1 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>T001</code> Empty mask <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">The object was not annotated, or the mask was not saved.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c11" data-badges="T001:WARNING" data-split="train" data-cls="" data-text="train/img_001 mask has no foreground pixels (only background/ignore); suspicious unless negative samples are intentional (allow_empty_masks)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>T001</code> Empty mask</strong><strong class="sid">train/img_001</strong>
@@ -267,12 +284,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-T006" data-key="WARNING:T006" data-n="1">
-<h3><code>T006</code> Mask covers (almost) the whole image <span class="gcount">&mdash; 1 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>T006</code> Mask covers (almost) the whole image <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">Often an inverted mask (background labelled as object) or a filled placeholder.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c12" data-badges="T006:WARNING" data-split="train" data-cls="" data-text="train/img_002 mask covers 99.8% of the image; suspicious (is the background missing?)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>T006</code> Mask covers (almost) the whole image</strong><strong class="sid">train/img_002</strong>
@@ -292,12 +312,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-G001" data-key="WARNING:G001" data-n="1">
-<h3><code>G001</code> Fragmented mask <span class="gcount">&mdash; 1 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>G001</code> Fragmented mask <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">The annotation may be broken into pieces, or several objects were merged into one class.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c0" data-badges="G001:WARNING" data-split="train" data-cls="1" data-text="train/img_005 class 1 is split into 12 components (limit 10); fragmented mask (suspicious)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>G001</code> Fragmented mask</strong><strong class="sid">train/img_005</strong>
@@ -317,12 +340,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-G002" data-key="WARNING:G002" data-n="1">
-<h3><code>G002</code> Speckles <span class="gcount">&mdash; 1 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>G002</code> Speckles <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">Usually brush noise left by the annotation tool.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c1" data-badges="G002:WARNING" data-split="train" data-cls="1" data-text="train/img_004 class 1 has 5 tiny component(s) (&lt;= 4 px on the 128x128 grid); possible speckle noise (suspicious)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>G002</code> Speckles</strong><strong class="sid">train/img_004</strong>
@@ -342,12 +368,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-G003" data-key="WARNING:G003" data-n="1">
-<h3><code>G003</code> Small holes <span class="gcount">&mdash; 1 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>G003</code> Small holes <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">Usually gaps the annotator&#39;s brush missed.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c2" data-badges="G003:WARNING" data-split="train" data-cls="1" data-text="train/img_003 class 1 has 5 small hole(s) (&lt;= 8 px); possible annotation gaps (suspicious)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>G003</code> Small holes</strong><strong class="sid">train/img_003</strong>
@@ -367,12 +396,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-R001" data-key="WARNING:R001" data-n="2">
-<h3><code>R001</code> Unusual object size for this dataset <span class="gcount">&mdash; 2 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>R001</code> Unusual object size for this dataset <span class="gcount">&mdash; 2 findings, 2 with images<span class="gshown"></span></span></h3>
 <p class="note">The mask is much smaller or larger than the others: possibly truncated, a wrong class or a wrong crop.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c5" data-badges="R001:WARNING" data-split="train" data-cls="1" data-ratio="11.739" data-text="train/img_002 class 1 area fraction 99.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>R001</code> Unusual object size for this dataset</strong><strong class="sid">train/img_002</strong>
@@ -411,12 +443,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 2 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-R002" data-key="WARNING:R002" data-n="1">
-<h3><code>R002</code> Unusual object position for this dataset <span class="gcount">&mdash; 1 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>R002</code> Unusual object position for this dataset <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">The mask may be shifted or placed on the wrong spot.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c7" data-badges="R002:WARNING" data-split="train" data-cls="1" data-ratio="3.221" data-text="train/img_006 class 1 centroid x 0.16 is extreme relative to this dataset (median 0.50 in this class, normal range 0.39-0.60) (unusual for this dataset)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>R002</code> Unusual object position for this dataset</strong><strong class="sid">train/img_006</strong>
@@ -436,12 +471,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-R004" data-key="WARNING:R004" data-n="1">
-<h3><code>R004</code> Unusual number of objects for this dataset <span class="gcount">&mdash; 1 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>R004</code> Unusual number of objects for this dataset <span class="gcount">&mdash; 1 finding, 1 with images<span class="gshown"></span></span></h3>
 <p class="note">Possibly a fragmented annotation or extra objects.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c8" data-badges="R004:WARNING" data-split="train" data-cls="1" data-ratio="3.550" data-text="train/img_005 class 1 object count 12 is extreme relative to this dataset (median 1 in this class, normal range 1-2) (unusual for this dataset)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>R004</code> Unusual number of objects for this dataset</strong><strong class="sid">train/img_005</strong>
@@ -461,12 +499,15 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 1 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 <section class="fgroup" id="check-L001" data-key="WARNING:L001" data-n="2">
-<h3><code>L001</code> Identical image file <span class="gcount">&mdash; 2 WARNING finding(s)<span class="gshown"></span></span></h3>
+<h3><code>L001</code> Identical image file <span class="gcount">&mdash; 2 findings, 2 with images<span class="gshown"></span></span></h3>
 <p class="note">The same picture is in the dataset twice; across splits it leaks test data into training.</p>
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 <div class="card item finding" id="c3" data-badges="L001:WARNING" data-split="train" data-cls="" data-text="train/img_009 image is byte-identical to 1 other sample(s) in the same split (duplicate)">
 <div class="head"><span class="badge WARNING">▲ WARNING</span>
 <strong><code>L001</code> Identical image file</strong><strong class="sid">train/img_009</strong>
@@ -505,7 +546,11 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>Show all 2 findings as a table</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 </section>
 <section id="tab-info" class="tabpanel sevpanel" role="tabpanel" aria-labelledby="tab-btn-info" data-tab="info" data-sev="INFO" tabindex="0">
@@ -1057,8 +1102,9 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
   table.insertBefore(head.cloneNode(true), table.firstChild).removeAttribute("id");
   groups[el.dataset.key] = {
    el: el, body: el.querySelector("tbody"), more: el.querySelector(".gmore"),
+   cmore: el.querySelector(".cmore"), wrap: el.querySelector(".ftable-wrap"),
    shownEl: el.querySelector(".gshown"), total: +el.dataset.n,
-   cards: all(".card.finding", el), rows: [], ok: [], limit: PAGE
+   cards: all(".card.finding", el), rows: [], ok: [], limit: PAGE, climit: PAGE
   };
  });
  function cell(tr, text) {
@@ -1092,11 +1138,12 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
    frag.appendChild(tr);
   }
   g.body.appendChild(frag);
-  g.body.parentNode.parentNode.classList.toggle("hidden", !g.rows.length);
-  g.cards.forEach(function (el, k) { el.classList.toggle("hidden", g.ok.indexOf(el) < 0 || g.ok.indexOf(el) >= g.limit); });
-  var left = Math.max(g.rows.length, g.ok.length) - g.limit;
-  g.more.hidden = left <= 0;
-  g.more.textContent = fill(bar.dataset.more, {n: Math.min(PAGE, left)});
+  g.wrap.classList.toggle("hidden", !g.rows.length);
+  g.cards.forEach(function (el) { var k = g.ok.indexOf(el); el.classList.toggle("hidden", k < 0 || k >= g.climit); });
+  [[g.more, g.rows.length - g.limit], [g.cmore, g.ok.length - g.climit]].forEach(function (b) {
+   b[0].hidden = b[1] <= 0;
+   b[0].textContent = fill(bar.dataset.more, {n: Math.min(PAGE, b[1])});
+  });
   g.shownEl.textContent = g.rows.length < g.total ? " · " + fill(bar.dataset.count, {shown: g.rows.length, total: g.total}) : "";
   g.el.classList.toggle("hidden", !g.rows.length && !g.ok.length);
  }
@@ -1121,7 +1168,7 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
    if (ok && el.classList.contains("finding")) shown++;
   });
   cnt.textContent = shown + " of " + findings.length + " examples shown";
-  Object.keys(groups).forEach(function (k) { groups[k].rows = []; groups[k].limit = PAGE; });
+  Object.keys(groups).forEach(function (k) { groups[k].rows = []; groups[k].limit = groups[k].climit = PAGE; });
   data.forEach(function (r) {
    if (r.s !== sev) return;
    if ((!c || r.c === c) && (!cl || r.cl === cl) && (r.r === null || r.r >= tr) &&
@@ -1141,11 +1188,19 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
  Object.keys(groups).forEach(function (k) {
   var g = groups[k];
   g.more.addEventListener("click", function () { g.limit += PAGE; draw(g); });
+  g.cmore.addEventListener("click", function () { g.climit += PAGE; draw(g); });
+  g.body.addEventListener("click", function (e) {
+   var a = e.target.closest("a");
+   if (!a) return;
+   e.preventDefault();
+   if (location.hash === a.getAttribute("href")) fromHash(); else location.hash = a.getAttribute("href");
+  });
  });
  [fc, fp, fk].forEach(function (e) { e.addEventListener("change", apply); });
  ft.addEventListener("input", apply);
  if (fr) fr.addEventListener("input", apply);
 
+ if (window.matchMedia && window.matchMedia("(max-width:700px)").matches) byId("f-det").open = false;
  var tabs = all('[role="tab"]'), current = null;
  document.documentElement.classList.add("js-tabs");
  function panelOf(name) { return byId("tab-" + name); }
@@ -1171,13 +1226,21 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
  }
  function reveal(el) {
   var gEl = el.closest(".fgroup");
-  if (!gEl || !el.classList.contains("hidden")) return;
-  [fc, fp, fk].forEach(function (e) { e.value = ""; });
-  ft.value = "";
-  if (fr) fr.value = 1;
-  apply();
-  var g = groups[gEl.dataset.key], k = g.ok.indexOf(el);
-  if (k >= 0 && k >= g.limit) { g.limit = Math.ceil((k + 1) / PAGE) * PAGE; draw(g); }
+  if (gEl && el.classList.contains("hidden")) {
+   var g = groups[gEl.dataset.key], k = g.ok.indexOf(el);
+   if (k < 0) {
+    [fc, fp, fk].forEach(function (e) { e.value = ""; });
+    ft.value = "";
+    if (fr) fr.value = 1;
+    apply();
+    k = g.ok.indexOf(el);
+   }
+   if (k >= g.climit) { g.climit = Math.ceil((k + 1) / PAGE) * PAGE; draw(g); }
+  }
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(function () { el.classList.remove("flash"); }, 2600);
  }
  function fromHash() {
   var h = decodeURIComponent(location.hash.slice(1));

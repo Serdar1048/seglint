@@ -14,6 +14,7 @@ calibrated values > built-in defaults) and findings.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -147,12 +148,14 @@ def _run(
     try:
         cfg = _build_config(path, config_file, mask_suffix, ignore_index, binary, background,
                             analysis_max_side, classes, palette, sensitivity)  # fmt: skip
+        t0 = time.perf_counter()
         if fmt == "coco":
             found = discover_coco(coco_json or _json_path(path), images)
             if not cfg.classes:
                 cfg.classes = dict(found.classes)
         else:
             found = discover(path, layout, images, masks, cfg.mask_suffix)
+        discovery_s = time.perf_counter() - t0
     except (ConfigError, DatasetNotFoundError) as e:
         raise SeglintError(str(e)) from e
     except (OSError, ValueError) as e:  # unreadable / malformed classes or palette JSON
@@ -167,6 +170,7 @@ def _run(
     )
     report_s004 = id_selected("S004", sel, ign) and run_checks
     result = run_pipeline(found.samples, checks, cfg, report_s004, workers=workers)
+    result.timing = {"discovery_s": discovery_s, **result.timing}
     # S004 is not a registered check: the pipeline emits it while loading files, so it ran
     # whenever it was selected (it must still be listed with the checks that ran)
     ids = sorted({c.id for c in checks} | ({"S004"} if report_s004 else set()))
@@ -191,6 +195,10 @@ class Result:
             k, reference, dataset profile).
         warnings: Notices such as the majority notice (findings are not affected).
         budget: The ``--budget`` block, or None when no budget was requested.
+        timing: Wall-clock seconds (``time.perf_counter``) per stage: ``discovery_s``,
+            ``pass1_s``, ``pass2_s``, ``total_s`` (the whole :func:`check` call), plus
+            ``workers`` and ``n_samples``; :meth:`write_report` adds ``report_s``. It never
+            changes the findings and is not part of a comparison.
     """
 
     findings: list[Issue]
@@ -203,6 +211,7 @@ class Result:
     dataset_normal: dict[str, Any]
     warnings: list[dict[str, Any]]
     budget: dict[str, Any] | None = None
+    timing: dict[str, Any] = field(default_factory=dict, compare=False)
     _pipeline: PipelineResult = field(default=None, repr=False)  # type: ignore[assignment]
     _label: str = field(default="", repr=False)
     _full_label: str = field(default="", repr=False)
@@ -290,7 +299,8 @@ class Result:
             Report statistics (cards, bytes, ...).
         """
         label = self._full_label if full_path else self._label
-        return _write_report(
+        t0 = time.perf_counter()
+        info = _write_report(
             self._pipeline,
             self.config,
             label,
@@ -306,6 +316,8 @@ class Result:
             warnings=self.warnings,
             command=command,
         )
+        self.timing["report_s"] = time.perf_counter() - t0
+        return info
 
     def export_examples(self, folder: PathLike, max_examples: int = 50) -> list[Path]:
         """Write image | mask | overlay PNGs of the suspicious examples into ``folder``."""
@@ -372,6 +384,7 @@ def check(
     Raises:
         SeglintError: on a usage or input problem (the CLI exits with code 2).
     """
+    start = time.perf_counter()
     try:
         threshold = Severity.parse(fail_on)
     except ValueError as e:
@@ -389,6 +402,8 @@ def check(
     block = None
     if budget:
         block = budget_summary(rank_samples(res, run.cfg, stats), budget, ignored_sensitivity)
+    total = time.perf_counter() - start
+    res.timing.update(total_s=total, workers=workers, n_samples=len(res.samples))
     return Result(
         findings=res.issues,
         config=run.cfg,
@@ -400,6 +415,7 @@ def check(
         dataset_normal=normal,
         warnings=binary_hint(res, run.cfg) + majority_warnings(res, run.cfg),
         budget=block,
+        timing=res.timing,
         _pipeline=res,
         _label=_dataset_label(_p(path), _p(images), False),
         _full_label=_dataset_label(_p(path), _p(images), True),

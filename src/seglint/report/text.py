@@ -28,6 +28,18 @@ TEXT: dict[str, str] = {
     "meta_k": "k = {k}",
     "meta_budget": "budget: {budget}",
     "meta_no_budget": "budget: not set",
+    "meta_scanned": "scanned in {s} s",
+    "timing_title": "Timing",
+    "timing_help": "Wall-clock seconds on the machine that wrote this report. They depend on "
+    "the machine, the disk and other programs, and do not change any finding.",
+    "timing_rows": (
+        ("discovery_s", "finding the files"),
+        ("pass1_s", "pass 1: reading each mask (per-sample checks)"),
+        ("pass2_s", "pass 2: dataset checks"),
+        ("total_s", "total scan (also statistics and ranking)"),
+    ),
+    "timing_workers": "workers",
+    "timing_samples": "samples",
     "suspicious_note": "Findings are suspicious samples to look at, not confirmed errors. "
     'Relative findings mean "extreme relative to this dataset", not "error".',
     "severity_help": "ERROR = structure or leakage problem; WARNING = likely defect; "
@@ -43,7 +55,9 @@ TEXT: dict[str, str] = {
     "sev_tab_title": "{sev} findings ({n})",
     "sev_tab_help": "Grouped by check, most suspicious first.",
     "images_note": "Images are shown for the highest-scoring examples of each check ({n} of {m}).",
-    "group_count": "{n} {sev} finding(s)",
+    "group_count": "{n} finding{s}, {m} with images",
+    "group_table": "Show all {n} findings as a table",
+    "filters_title": "Filters",
     "group_images": "Images: showing the {shown} highest-scoring of {total} suspicious findings "
     "of this check (all severities).",
     "group_pair_images": "Images of these pairs are in the Duplicates & leakage tab.",

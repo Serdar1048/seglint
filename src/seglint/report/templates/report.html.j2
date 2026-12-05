@@ -47,7 +47,9 @@ td.num,th.num{text-align:right}
 .detail-row dl{margin:2px 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}
 .detail-row dt{font-weight:600}.detail-row dd{margin:0}
 .thr{display:block;white-space:nowrap}
-.filters{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin:10px 0;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.filters{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:6px 12px;margin:10px 0}
+.filters details{margin:0}
+.fbody{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:6px}
 .filters label{font-size:13px}
 .filters [hidden]{display:none !important}
 .filters .strength-help{flex-basis:100%;margin:-4px 0 0}
@@ -55,7 +57,7 @@ td.num,th.num{text-align:right}
 .filters input[type=search]{min-width:200px}
 .sid{word-break:break-all}
 button.more{font:inherit;padding:5px 14px;border-radius:5px;border:1px solid var(--border);background:var(--soft);color:var(--fg);cursor:pointer}
-.card{background:var(--card);border:1px solid var(--border);border-radius:6px;margin:8px 0;padding:8px 12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;margin:8px 0;padding:8px 12px;scroll-margin-top:64px;min-width:0;overflow-wrap:anywhere}
 .card .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:6px}
 .panels{display:flex;flex-wrap:wrap;gap:6px}
 .panels figure{margin:0}
@@ -94,9 +96,12 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 .ok-msg{background:var(--card);border:1px solid var(--border);border-left:5px solid #1a7f37;border-radius:6px;padding:12px 16px}
 .fgroup{border-top:1px solid var(--border);margin-top:18px}
 .fgroup h3 .gcount{font-weight:400;color:var(--muted)}
+.ftable-wrap>summary{font-weight:400;color:var(--accent)}
+@keyframes flash{from{box-shadow:0 0 0 4px #f5b400}to{box-shadow:0 0 0 4px transparent}}
+.card.flash{animation:flash 2.5s ease-out}
 .counters a{text-decoration:none}
-@media (max-width:700px){main{padding:10px 10px 30px}header{padding:12px 12px 8px}.tabbar{padding:6px 10px}.tab.sev{font-size:14px;padding:5px 10px}.headline{font-size:17px}.filters{position:static}.filters input[type=search]{min-width:0;width:100%}}
-@media print{body{background:#fff;color:#000}header{background:#fff;color:#000;border-bottom:2px solid #000}.tabbar,.filters,button,.no-print{display:none !important}.js-tabs .tabpanel,.tabpanel{display:block !important}.fgroup .hidden,.card.hidden{display:block !important}.detail-row{display:table-row !important}.card,.panel-box,tr{break-inside:avoid}a{color:#000}.scroll{overflow:visible}}
+@media (max-width:700px){main{padding:10px 10px 30px}header{padding:12px 12px 8px}.tabbar{padding:6px 10px}.tab.sev{font-size:14px;padding:5px 10px}.headline{font-size:17px}.filters{position:static}.filters input[type=search]{min-width:0;width:100%}.panels{flex-direction:column}.panels figure{max-width:100%}.panels img{width:100%;max-width:256px}}
+@media print{body{background:#fff;color:#000}header{background:#fff;color:#000;border-bottom:2px solid #000}.tabbar,.filters,button,.ftable-wrap,.no-print{display:none !important}.js-tabs .tabpanel,.tabpanel{display:block !important}.fgroup .hidden,.card.hidden{display:block !important}.detail-row{display:table-row !important}.card,.panel-box,tr{break-inside:avoid}a{color:#000}.scroll{overflow:visible}}
 </style>
 <noscript><style>.detail-row{display:table-row !important}.js-only{display:none !important}</style></noscript>
 </head>
@@ -105,7 +110,7 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <h1>{{ t.title }}</h1>
 <div class="meta">dataset: {{ dataset }} &middot; {{ date }} &middot; seglint {{ version }}
 &middot; {{ t.meta_samples.format(n=n_samples) }}
-&middot; {% if splits %}{{ t.meta_splits.format(splits=splits|join(", ")) }}{% else %}{{ t.meta_no_splits }}{% endif %} &middot; {% if meta.preset %}{{ t.meta_sensitivity.format(preset=meta.preset, k=meta.k) }}{% else %}{{ t.meta_k.format(k=meta.k) }}{% endif %} &middot; {% if meta.budget %}{{ t.meta_budget.format(budget=meta.budget) }}{% else %}{{ t.meta_no_budget }}{% endif %}</div>
+&middot; {% if splits %}{{ t.meta_splits.format(splits=splits|join(", ")) }}{% else %}{{ t.meta_no_splits }}{% endif %} &middot; {% if meta.preset %}{{ t.meta_sensitivity.format(preset=meta.preset, k=meta.k) }}{% else %}{{ t.meta_k.format(k=meta.k) }}{% endif %} &middot; {% if meta.budget %}{{ t.meta_budget.format(budget=meta.budget) }}{% else %}{{ t.meta_no_budget }}{% endif %}{% if timing.total_s is defined %} &middot; {{ t.meta_scanned.format(s='%.1f'|format(timing.total_s)) }}{% endif %}</div>
 </header>
 <nav class="tabbar" role="tablist" aria-label="{{ t.tabs_label }}">
 {% for p in sev_panels %}<a class="tab sev {{ p.sev }}{% if not p.n %} zero{% endif %}" role="tab" id="tab-btn-{{ p.key }}" href="#tab-{{ p.key }}" data-tab="{{ p.key }}" aria-controls="tab-{{ p.key }}" aria-selected="false" tabindex="-1">{{ icons[p.sev] }} {{ p.sev }} ({{ sev[p.sev] }})</a>
@@ -115,6 +120,8 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 </nav>
 <main id="main">
 <div class="filters js-only" id="filters" hidden data-view="{{ t.findings_view }}" data-count="{{ t.findings_count }}" data-more="{{ t.findings_more }}">
+<details id="f-det" open><summary>{{ t.filters_title }}</summary>
+<div class="fbody">
 <label>{{ t.filter_check }} <select id="f-check"><option value="">{{ t.filter_all }}</option>
 {% for c in check_ids %}<option value="{{ c }}">{{ c }} &middot; {{ check_name(c) }}</option>{% endfor %}</select></label>
 <select id="f-sev" hidden aria-hidden="true"><option value="">{{ t.filter_all }}</option><option>ERROR</option><option>WARNING</option><option>INFO</option></select>
@@ -129,6 +136,8 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <table hidden><thead id="ftable-head"><tr><th>{{ t.findings_col_sample }}</th><th>{{ t.findings_col_split }}</th><th>{{ t.findings_col_class }}</th><th>{{ t.findings_col_why }}</th><th>{{ t.findings_col_view }}</th></tr></thead></table>
 <span class="note" id="f-count"></span>
 {% if slider_max %}<p class="note strength-help" id="f-ratio-help">{{ t.filter_strength_help }}</p>{% endif %}
+</div>
+</details>
 </div>
 <script type="application/json" id="findings-data">{{ findings_json|safe }}</script>
 <noscript><p class="note">{{ t.findings_noscript }}</p></noscript>
@@ -271,12 +280,11 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 <div class="filter-slot"></div>
 {% for g in p.groups %}
 <section class="fgroup" id="{{ g.anchor }}" data-key="{{ p.sev }}:{{ g.id }}" data-n="{{ g.n }}">
-<h3><code>{{ g.id }}</code> {{ g.name }} <span class="gcount">&mdash; {{ t.group_count.format(n=g.n, sev=p.sev) }}<span class="gshown"></span></span></h3>
+<h3><code>{{ g.id }}</code> {{ g.name }} <span class="gcount">&mdash; {{ t.group_count.format(n=g.n, s="" if g.n == 1 else "s", m=g.cards|length) }}<span class="gshown"></span></span></h3>
 <p class="note">{{ g.means }}</p>
 {% if g.pair %}<p class="note">{{ t.group_pair_images }} <a href="#pairs">{{ t.go_there }}</a></p>
 {% elif g.shown < g.total %}<p class="note">{{ t.group_images.format(shown=g.shown, total=g.total) }}</p>
 {% endif %}
-<div class="scroll js-only"><table class="ftable"><tbody></tbody></table></div>
 {% for c in g.cards %}
 <div class="card item finding" id="{{ c.anchor }}" data-badges="{{ c.issue.check_id }}:{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}" data-cls="{{ c.cls }}"{% if c.ratio is not none %} data-ratio="{{ '%.3f'|format(c.ratio) }}"{% endif %} data-text="{{ (c.issue.sample_id ~ ' ' ~ c.issue.message)|lower }}">
 <div class="head"><span class="badge {{ c.issue.severity.name }}">{{ icons[c.issue.severity.name] }} {{ c.issue.severity.name }}</span>
@@ -288,7 +296,11 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 {% include "panels.j2" %}
 </div>
 {% endfor %}
-<p class="js-only"><button type="button" class="more gmore" hidden></button></p>
+<p class="js-only"><button type="button" class="more cmore" hidden></button></p>
+<details class="ftable-wrap js-only"><summary>{{ t.group_table.format(n=g.n) }}</summary>
+<div class="scroll"><table class="ftable"><tbody></tbody></table></div>
+<p><button type="button" class="more gmore" hidden></button></p>
+</details>
 </section>
 {% endfor %}
 {% endif %}
@@ -417,6 +429,15 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
 </div>
 </details>
 {% endif %}
+{% if timing.total_s is defined %}
+<h3 id="timing">{{ t.timing_title }}</h3>
+<p class="note">{{ t.timing_help }}</p>
+<table class="timing" style="width:auto">
+{% for key, label in t.timing_rows %}{% if timing[key] is defined %}<tr><td>{{ label }}</td><td class="num">{{ '%.2f'|format(timing[key]) }} s</td></tr>
+{% endif %}{% endfor %}<tr><td>{{ t.timing_workers }}</td><td class="num">{{ timing.workers }}</td></tr>
+<tr><td>{{ t.timing_samples }}</td><td class="num">{{ timing.n_samples }}</td></tr>
+</table>
+{% endif %}
 {% if clean_checks %}
 <p class="note" id="clean-checks">{{ t.clean_checks }}{{ clean_checks|join(", ") }}</p>
 {% endif %}
@@ -464,8 +485,9 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
   table.insertBefore(head.cloneNode(true), table.firstChild).removeAttribute("id");
   groups[el.dataset.key] = {
    el: el, body: el.querySelector("tbody"), more: el.querySelector(".gmore"),
+   cmore: el.querySelector(".cmore"), wrap: el.querySelector(".ftable-wrap"),
    shownEl: el.querySelector(".gshown"), total: +el.dataset.n,
-   cards: all(".card.finding", el), rows: [], ok: [], limit: PAGE
+   cards: all(".card.finding", el), rows: [], ok: [], limit: PAGE, climit: PAGE
   };
  });
  function cell(tr, text) {
@@ -499,11 +521,12 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
    frag.appendChild(tr);
   }
   g.body.appendChild(frag);
-  g.body.parentNode.parentNode.classList.toggle("hidden", !g.rows.length);
-  g.cards.forEach(function (el, k) { el.classList.toggle("hidden", g.ok.indexOf(el) < 0 || g.ok.indexOf(el) >= g.limit); });
-  var left = Math.max(g.rows.length, g.ok.length) - g.limit;
-  g.more.hidden = left <= 0;
-  g.more.textContent = fill(bar.dataset.more, {n: Math.min(PAGE, left)});
+  g.wrap.classList.toggle("hidden", !g.rows.length);
+  g.cards.forEach(function (el) { var k = g.ok.indexOf(el); el.classList.toggle("hidden", k < 0 || k >= g.climit); });
+  [[g.more, g.rows.length - g.limit], [g.cmore, g.ok.length - g.climit]].forEach(function (b) {
+   b[0].hidden = b[1] <= 0;
+   b[0].textContent = fill(bar.dataset.more, {n: Math.min(PAGE, b[1])});
+  });
   g.shownEl.textContent = g.rows.length < g.total ? " · " + fill(bar.dataset.count, {shown: g.rows.length, total: g.total}) : "";
   g.el.classList.toggle("hidden", !g.rows.length && !g.ok.length);
  }
@@ -528,7 +551,7 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
    if (ok && el.classList.contains("finding")) shown++;
   });
   cnt.textContent = shown + " of " + findings.length + " examples shown";
-  Object.keys(groups).forEach(function (k) { groups[k].rows = []; groups[k].limit = PAGE; });
+  Object.keys(groups).forEach(function (k) { groups[k].rows = []; groups[k].limit = groups[k].climit = PAGE; });
   data.forEach(function (r) {
    if (r.s !== sev) return;
    if ((!c || r.c === c) && (!cl || r.cl === cl) && (r.r === null || r.r >= tr) &&
@@ -548,11 +571,19 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
  Object.keys(groups).forEach(function (k) {
   var g = groups[k];
   g.more.addEventListener("click", function () { g.limit += PAGE; draw(g); });
+  g.cmore.addEventListener("click", function () { g.climit += PAGE; draw(g); });
+  g.body.addEventListener("click", function (e) {
+   var a = e.target.closest("a");
+   if (!a) return;
+   e.preventDefault();
+   if (location.hash === a.getAttribute("href")) fromHash(); else location.hash = a.getAttribute("href");
+  });
  });
  [fc, fp, fk].forEach(function (e) { e.addEventListener("change", apply); });
  ft.addEventListener("input", apply);
  if (fr) fr.addEventListener("input", apply);
 
+ if (window.matchMedia && window.matchMedia("(max-width:700px)").matches) byId("f-det").open = false;
  var tabs = all('[role="tab"]'), current = null;
  document.documentElement.classList.add("js-tabs");
  function panelOf(name) { return byId("tab-" + name); }
@@ -578,13 +609,21 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
  }
  function reveal(el) {
   var gEl = el.closest(".fgroup");
-  if (!gEl || !el.classList.contains("hidden")) return;
-  [fc, fp, fk].forEach(function (e) { e.value = ""; });
-  ft.value = "";
-  if (fr) fr.value = 1;
-  apply();
-  var g = groups[gEl.dataset.key], k = g.ok.indexOf(el);
-  if (k >= 0 && k >= g.limit) { g.limit = Math.ceil((k + 1) / PAGE) * PAGE; draw(g); }
+  if (gEl && el.classList.contains("hidden")) {
+   var g = groups[gEl.dataset.key], k = g.ok.indexOf(el);
+   if (k < 0) {
+    [fc, fp, fk].forEach(function (e) { e.value = ""; });
+    ft.value = "";
+    if (fr) fr.value = 1;
+    apply();
+    k = g.ok.indexOf(el);
+   }
+   if (k >= g.climit) { g.climit = Math.ceil((k + 1) / PAGE) * PAGE; draw(g); }
+  }
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(function () { el.classList.remove("flash"); }, 2600);
  }
  function fromHash() {
   var h = decodeURIComponent(location.hash.slice(1));

@@ -40,8 +40,11 @@ All notable changes to seglint are listed here. The format follows
 - **The report is split into tabs.**
   - The first page holds only the summary and "Where to start".
   - `ERROR (n)`, `WARNING (n)` and `INFO (n)` show the findings of one severity, grouped by
-    check. Each group has a table of its findings, its example cards and a "Show 30 more"
-    button.
+    check. Each group shows its example cards first ("N findings, M with images"), 30 at a
+    time; the table of all its findings is below them, closed ("Show all N findings as a
+    table"). A "view" link in the table scrolls to its card and highlights it.
+  - On narrow screens the filters are folded into "Filters" and the image, mask and overlay
+    panels are stacked.
   - Further tabs: Review list, Duplicates & leakage, This dataset's normal, Checks reference,
     Reproduce.
   - The selected tab is kept in the URL (`#tab=warning`), so the browser's back button works.
@@ -51,6 +54,12 @@ All notable changes to seglint are listed here. The format follows
 - **New note for masks that hold only 0 and 255.** If `--binary` and `ignore_index` were not
   set, seglint says that 255 is read as "ignore", and that `--binary` reads it as foreground.
   The note appears in the terminal, the JSON warnings and the report. It is not a finding.
+- **Timing.** `seglint check` ends with one line such as "Scanned 2594 samples in 41.2 s
+  (8 workers); report written in 3.1 s" (not with `-q`). The report shows "scanned in X s" in
+  its header and a Timing table (discovery, pass 1, pass 2, total) in the Reproduce tab.
+  `Result.timing` holds the same numbers. Timing never changes a finding and is not in the JSON.
+- New script (not part of the package): `scripts/time_report.py`, the median time per stage
+  over several runs.
 - S004 (unreadable file) is listed with the checks that ran. It is emitted while files are
   loaded, so it was missing from that list before.
 - Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a

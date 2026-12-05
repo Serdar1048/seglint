@@ -945,3 +945,36 @@ the same data:
 
 **Version labels.** v0.1.1, v0.1.1b and v0.1.1c are internal development labels used while the
 benchmark was iterated; the first public release is 0.1.0 and includes all of them.
+
+## Runtime
+
+One machine, one setup; this is not a general speed claim. The times depend on the disk, the
+image sizes, other programs and the operating system's file cache.
+
+`scripts/time_report.py` runs `seglint.check()` and `Result.write_report()` 3 times on the same
+dataset and reports the median, minimum and maximum of each stage, as measured by
+`Result.timing` (`time.perf_counter`). Defaults otherwise, `--budget 30`, 8 workers.
+
+```
+python scripts/time_report.py <ISIC_ROOT> --mask-suffix _segmentation --binary --workers 8 --runs 3
+python scripts/time_report.py <SYNTHETIC_10K> --workers 8 --runs 3
+```
+
+Machine: Windows 11 (10.0.26300), 20 logical CPU cores (Intel64 Family 6 Model 154), Python
+3.13.1, 8 workers.
+
+| stage (median of 3 runs, s) | ISIC 2018 Task 1 (2594 samples) | synthetic (9999 samples) |
+|---|---:|---:|
+| discovery | 0.57 | 1.21 |
+| pass 1 (reading every mask and image) | 182.21 | 18.86 |
+| pass 2 (dataset checks) | 0.65 | 4.59 |
+| total scan | 184.67 | 26.42 |
+| report writing | 45.35 | 1.01 |
+
+The range over the 3 runs: ISIC total scan 178.60-220.33 s, report 45.30-68.85 s; synthetic total
+scan 26.06-29.48 s, report 1.00-1.03 s. The first run had the slowest scan in both cases.
+
+ISIC images are JPEGs of up to about 4500x6700 px, so pass 1 (decoding the image for hashing and
+the size checks) and the report (image thumbnails) take most of the time. The synthetic set
+(`tests/fixtures/make_stat_geo.py`, small PNGs) is faster per sample. The Pascal VOC 2012 time is
+in the VOC results below.

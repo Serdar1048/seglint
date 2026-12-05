@@ -1409,6 +1409,7 @@ def render_report(
             for k, v, src in (provenance or [])
         ],
         slider_max=slider_max,
+        timing=dict(result.timing),
     )
     info = {
         "embedded_bytes": sum(n for _, n in cache.values()),

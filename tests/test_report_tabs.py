@@ -132,11 +132,12 @@ def test_images_note_counts_cards_and_findings(tmp_path):
 
 
 def test_report_size_grows_less_than_3_percent(tmp_path):
-    """`seglint demo` (seed 0) wrote a 460 751-byte report before the tabs (commit 31b5441)."""
+    """`seglint demo` (seed 0) wrote a 460 751-byte report before the tabs (commit 31b5441) and
+    474 051 bytes with them (commit 998044e). Later layout changes get 3% on top of the latter."""
     r = runner.invoke(app, ["demo", "--out", str(tmp_path / "d")])
     assert r.exit_code == 0, r.output
     size = (tmp_path / "d" / "report.html").stat().st_size
-    assert size <= 460_751 * 1.03, size
+    assert size <= 474_051 * 1.03, size
 
 
 # --- S004 is listed with the checks that ran ------------------------------------------------
@@ -216,3 +217,29 @@ def test_review_tab_label_and_hidden_filter_bar():
     # the bar starts hidden: author CSS must not override the hidden attribute
     assert '<div class="filters js-only" id="filters" hidden' in html
     assert ".filters[hidden]{display:none !important}" in html
+
+
+def test_group_shows_cards_first_and_the_table_closed(tmp_path):
+    s = _samples(40)
+    issues = [Issue("G003", Severity.INFO, x.id, "train", "h", k / 100) for k, x in enumerate(s)]
+    html, _ = render_report(PipelineResult(s, [], issues), Config(), "ds", max_examples=5)
+    group = _panel(html, "info")
+    group = group[group.index('class="fgroup"') :]
+    assert "40 findings, 5 with images" in group
+    table = group.index('<details class="ftable-wrap js-only">')
+    assert group.rindex('class="card item finding"') < table  # every card comes before the table
+    assert "<summary>Show all 40 findings as a table</summary>" in group
+    assert '<details class="ftable-wrap js-only" open' not in group  # closed by default
+    assert group.index('class="more cmore"') < table < group.index('class="more gmore"')
+    one = [Issue("G003", Severity.INFO, s[0].id, "train", "h", 0.5)]
+    html, _ = render_report(PipelineResult(s, [], one), Config(), "ds")
+    assert "1 finding, 1 with images" in html
+
+
+def test_view_links_highlight_and_filters_fold_on_narrow_screens():
+    html, _ = render_report(_mixed(), Config(), "ds")
+    assert '<details id="f-det" open><summary>Filters</summary>' in html
+    assert 'matchMedia("(max-width:700px)").matches) byId("f-det").open = false' in html
+    assert ".panels{flex-direction:column}" in html  # image panels stack on narrow screens
+    assert 'el.classList.add("flash")' in html and ".card.flash{animation" in html
+    assert "g.climit += PAGE" in html and "g.limit += PAGE" in html  # cards and rows page apart

@@ -65,6 +65,7 @@ that is not a default.
 - `warnings`;
 - `config`;
 - `failed`;
+- `timing`: seconds per stage (`discovery_s`, `pass1_s`, `pass2_s`, `total_s`, and `report_s` after `write_report`), plus `workers` and `n_samples`; it never changes the findings and is not in the JSON;
 - `to_dict()`;
 - `to_json(path=None)`;
 - `write_report(path, ...)`;

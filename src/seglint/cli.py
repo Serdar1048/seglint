@@ -358,8 +358,18 @@ def check(
         _print_summary(res, max_examples=10)
         if budget_block:
             _print_budget(budget_block)
+        console.print(timing_line(result.timing))
     if result.failed:
         raise typer.Exit(1)
+
+
+def timing_line(timing: dict) -> str:
+    """One line with the scan time (and the report time, when a report was written)."""
+    n, w = timing.get("n_samples", 0), timing.get("workers", 1)
+    line = f"Scanned {n} samples in {timing.get('total_s', 0.0):.1f} s ({w} worker{'s' * (w != 1)})"
+    if "report_s" in timing:
+        line += f"; report written in {timing['report_s']:.1f} s"
+    return line
 
 
 def _print_junk(n: int) -> None:
