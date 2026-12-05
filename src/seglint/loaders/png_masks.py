@@ -69,8 +69,9 @@ def detect_layout(root: Path) -> str:
             return "B"
         return "C"
     raise DatasetNotFoundError(
-        f"could not detect dataset layout under {root} "
-        "(expected data/{split}/{images,masks}, images/{split}, or use --images/--masks)"
+        f"could not detect the dataset layout under {root}: expected the folders images/ and "
+        "masks/ (optionally with one subfolder per split inside each), or <split>/images and "
+        "<split>/masks; or pass --images DIR --masks DIR"
     )
 
 

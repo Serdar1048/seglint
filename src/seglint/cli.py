@@ -153,15 +153,65 @@ SensitivityOpt = Annotated[
 ]
 PathArg = Annotated[Path | None, typer.Argument(help="Dataset root directory.")]
 FormatOpt = Annotated[str, typer.Option("--format", help="png or coco (needs --coco-json).")]
-ImagesOpt = Annotated[Path | None, typer.Option("--images", help="Images directory (layout C).")]
-MasksOpt = Annotated[Path | None, typer.Option("--masks", help="Masks directory (layout C).")]
-LayoutOpt = Annotated[str | None, typer.Option("--layout", help="Force layout A, B or C.")]
-SuffixOpt = Annotated[str | None, typer.Option("--mask-suffix", help="e.g. _mask")]
-ClassesOpt = Annotated[Path | None, typer.Option("--classes", help="classes.json")]
-IgnoreIdxOpt = Annotated[int | None, typer.Option("--ignore-index")]
-BinaryOpt = Annotated[bool, typer.Option("--binary", help="Normalize 0/255 masks to 0/1.")]
-PaletteOpt = Annotated[Path | None, typer.Option("--palette", help="palette.json")]
-ConfigOpt = Annotated[Path | None, typer.Option("--config", help="seglint.toml path.")]
+ImagesOpt = Annotated[
+    Path | None,
+    typer.Option("--images", help="Images folder; use with --masks instead of a dataset root."),
+]
+MasksOpt = Annotated[
+    Path | None,
+    typer.Option("--masks", help="Masks folder; use with --images instead of a dataset root."),
+]
+LayoutOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--layout",
+        help="Force a folder layout instead of detecting it: A = <split>/images + "
+        "<split>/masks, B = images/<split> + masks/<split>, C = images + masks.",
+    ),
+]
+SuffixOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--mask-suffix",
+        help="End of the mask file name after the image name, e.g. _mask for img1.jpg + "
+        "img1_mask.png. _mask, _segmentation and _gt are always tried.",
+    ),
+]
+ClassesOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--classes",
+        help='JSON class list, e.g. {"0": "background", "1": "lesion"}. Values outside it '
+        "are reported (S005).",
+    ),
+]
+IgnoreIdxOpt = Annotated[
+    int | None,
+    typer.Option(
+        "--ignore-index", help="Mask value for void / unlabelled pixels, skipped (default 255)."
+    ),
+]
+BinaryOpt = Annotated[
+    bool,
+    typer.Option(
+        "--binary", help="For 0/255 masks: read 255 as the object (class 1), all else as 0."
+    ),
+]
+PaletteOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--palette",
+        help='JSON colour -> class map for RGB masks, e.g. {"1": [255, 0, 0]}.',
+    ),
+]
+ConfigOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--config",
+        help="seglint.toml to use (default: seglint.toml or pyproject.toml [tool.seglint] in "
+        "the dataset folder, then in the current folder).",
+    ),
+]
 CocoOpt = Annotated[Path | None, typer.Option("--coco-json", help="COCO annotation file.")]
 
 
@@ -287,7 +337,12 @@ def check(
             help="Print every effective config value with its source and exit 0 (no scan).",
         ),
     ] = False,
-    quiet: Annotated[bool, typer.Option("-q", "--quiet")] = False,
+    quiet: Annotated[
+        bool,
+        typer.Option(
+            "-q", "--quiet", help="Print no summary tables; errors and notes are still printed."
+        ),
+    ] = False,
 ) -> None:
     """Lint a segmentation dataset. Exit 1 if issues reach --fail-on, 2 on usage/IO errors."""
     try:
@@ -565,9 +620,16 @@ def calibrate(
     palette: PaletteOpt = None,
     config_file: ConfigOpt = None,
     coco_json: CocoOpt = None,
-    workers: Annotated[int, typer.Option("--workers", min=1)] = 1,
-    background: Annotated[int | None, typer.Option("--background")] = None,
-    analysis_max_side: Annotated[int | None, typer.Option("--analysis-max-side")] = None,
+    workers: Annotated[
+        int, typer.Option("--workers", min=1, help="Worker processes (1 = serial).")
+    ] = 1,
+    background: Annotated[
+        int | None, typer.Option("--background", help="Background class id (-1: none; default 0).")
+    ] = None,
+    analysis_max_side: Annotated[
+        int | None,
+        typer.Option("--analysis-max-side", help="Downscale masks for component analysis (0=off)."),
+    ] = None,
     sensitivity: SensitivityOpt = None,
     output: Annotated[Path, typer.Option("-o", "--output", help="TOML file to write.")] = Path(
         "seglint.toml"
