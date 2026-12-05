@@ -2,11 +2,14 @@
 
 A model-free health check for segmentation masks: it flags masks that look broken (empty,
 speckled, holed, fragmented) and duplicated images before you train, without a model and without
-looking at the image content.
+judging the image content.
 
 [![CI](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml/badge.svg)](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml)
 ![Python 3.10-3.13](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+Status: alpha (0.x). Default thresholds are provisional: they were chosen on ISIC 2018 and not
+validated on other datasets; run `seglint calibrate` for yours.
 
 **For** anyone who prepares or receives a segmentation dataset (medical, industrial, everyday
 photos). **Use it** before training, after a labelling round, or when a new batch of masks
@@ -63,7 +66,7 @@ size) and one experimental check (G005 jagged outline) are off by default.
   mask, a coarse polygon or the mask of another image look like normal masks. In the controlled
   benchmark these damage kinds ranked at chance level (AUROC 0.42-0.50,
   [benchmarks.md, "Headline"](docs/benchmarks.md#headline)). This is by design: seglint does not
-  read the image content.
+  judge the image content.
 - **Cropped duplicates.** Near-duplicates are found less often the more they are cropped: on ISIC
   images 95% at 1% per side, 72% at 2%, 43% at 3%, 11% at 5%
   ([checks.md, "Known limitations"](docs/checks.md#known-limitations-per-check)).
@@ -97,7 +100,9 @@ Everything below is in [docs/benchmarks.md](docs/benchmarks.md) and
   ([benchmarks.md, "Flag rates next to ISIC"](docs/benchmarks.md#flag-rates-next-to-isic)).
 - **Pre-registered controlled damage test** (expectations committed before the run; 300 ISIC
   masks, 30 of them damaged per variant): the expectation held for **32 of 34** measurable
-  variants ([benchmarks.md, "Headline"](docs/benchmarks.md#headline)).
+  variants ([benchmarks.md, "Headline"](docs/benchmarks.md#headline)). Code changes made after
+  this run are listed in [benchmarks.md, "Post-hoc changes after the final benchmark"](docs/benchmarks.md#post-hoc-changes-after-the-final-benchmark-post-hoc-1-not-part-of-the-pre-registered-test)
+  (and the second round that follows it).
   - Ranked high in this test: empty, image-filling, holed, speckled and fragmented masks, and
     masks moved far from their place (AUROC lower bounds 0.82-0.96).
   - Not separated from undamaged masks: shift, mild grow or shrink, coarse polygons, smooth boundary changes, another
@@ -105,8 +110,8 @@ Everything below is in [docs/benchmarks.md](docs/benchmarks.md) and
     too much.
 - **Negative results:** the jagged-outline check G005 measured at chance level (AUROC 0.48-0.52)
   and is off by default ([checks.md, "Evidence status"](docs/checks.md#evidence-status-per-check-final-perturbation-benchmark-v01-defaults)).
-- **External reference (post-hoc):** of 4 ISIC masks that a published paper excluded as
-  fragmented, 3 are at ranks 1, 3 and 6 of the `--budget 30` review list and the 4th has only INFO
+- **External reference (post-hoc):** of 4 ISIC masks that Xu and Hwang
+  ([arXiv:1807.06466](https://arxiv.org/abs/1807.06466)) excluded as fragmented, 3 are at ranks 1, 3 and 6 of the `--budget 30` review list and the 4th has only INFO
   findings (rank 115); a small, post-hoc check, not a recall estimate ([benchmarks.md, "External reference check"](docs/benchmarks.md#external-reference-check-post-hoc)).
 - **Precision has not been established:** how many of the flagged samples are really wrong is not
   known. No test with an independent labeller has been done.

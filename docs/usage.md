@@ -211,7 +211,7 @@ usage or input problem. A finding is a suspicion, so exit code 1 does not prove 
 - **Two image files with the same name and different extensions** (`img1.jpg`, `img1.png`): only
   one of them is used (the first in sorted order), and the same note says which.
 - **Errors that are visible only against the image** (a shifted mask, a coarse polygon, the mask
-  of another image): seglint does not look at the image content, by design. See
+  of another image): seglint does not judge the image content, by design. See
   [the README](../README.md#what-it-cannot-catch).
 
 Something unexpected? [faq.md](faq.md) lists the common problems with their fixes.

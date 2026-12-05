@@ -21,8 +21,8 @@ without your own data, run `seglint demo --out demo` and open `demo/report.html`
 
 ## The one rule: a finding is a suspicion
 
-Every finding marks a sample to look at, not a confirmed error. seglint judges masks without
-looking at the image content, so it cannot know whether an unusual mask is wrong or just unusual.
+Every finding marks a sample to look at, not a confirmed error. seglint judges the masks, not
+the image content, so it cannot know whether an unusual mask is wrong or just unusual.
 Open the image and the mask, then decide.
 
 Many findings are relative: the mask is extreme compared with the rest of **this** dataset
