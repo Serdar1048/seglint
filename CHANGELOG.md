@@ -80,8 +80,8 @@ All notable changes to seglint are listed here. The format follows
   sorted order). A note now gives the count, up to 3 examples and a hint, in the terminal (not
   with `-q`), the report's Overview tab, the JSON warnings and `Result.warnings`. It is not a
   finding and changes no count, exit code or review list.
-- A report larger than 10 MB prints one hint: "report is X MB; use --max-examples or --budget to
-  shrink it" (not with `-q`).
+- A report larger than 10 MB prints one hint: "report is X MB; use --max-examples N to shrink
+  it" (not with `-q`).
 - **A second dataset:** Pascal VOC 2012 (2913 samples, 21 classes, ignore index 255) is measured
   in docs/benchmarks.md with a pre-registration, flag rates next to ISIC, calibrate output and
   runtime. VOC has no ground truth, so these are flag rates, not error rates; it is outside the
