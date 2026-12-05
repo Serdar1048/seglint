@@ -243,3 +243,20 @@ def test_view_links_highlight_and_filters_fold_on_narrow_screens():
     assert ".panels{flex-direction:column}" in html  # image panels stack on narrow screens
     assert 'el.classList.add("flash")' in html and ".card.flash{animation" in html
     assert "g.climit += PAGE" in html and "g.limit += PAGE" in html  # cards and rows page apart
+
+
+def test_t006_in_definite_box_carries_a_caveat_and_keeps_its_severity():
+    s = _samples(3)
+    issues = [
+        Issue("T006", Severity.WARNING, s[0].id, "train", "mask fills 99.5% of the image", 1.0),
+        Issue("T001", Severity.WARNING, s[1].id, "train", "empty mask", 1.0),
+    ]
+    html, _ = render_report(PipelineResult(s, [], issues), Config(), "ds")
+    box = html[html.index('id="group-definite"') : html.index('id="group-uncertain"')]
+    note = "(an object can legitimately fill the image)"
+    t006 = next(li for li in box.split("<li>") if "<code>T006</code>" in li)
+    t001 = next(li for li in box.split("<li>") if "<code>T001</code>" in li)
+    assert note in t006 and note not in t001
+    assert _tab_counts(html)["WARNING"] == 2  # still WARNING findings
+    html, _ = render_report(PipelineResult(s, [], issues[1:]), Config(), "ds")
+    assert note not in html

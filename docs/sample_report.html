@@ -108,7 +108,7 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <body>
 <header>
 <h1>seglint report</h1>
-<div class="meta">dataset: data &middot; 2026-12-05 16:12 &middot; seglint 0.1.0
+<div class="meta">dataset: data &middot; 2026-12-05 17:09 &middot; seglint 0.1.0
 &middot; 56 samples
 &middot; splits: train, val &middot; sensitivity: balanced (k = 3.5) &middot; budget: not set</div>
 </header>
@@ -172,7 +172,7 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <div class="panel-box" id="group-definite">
 <h3>Definite defects &middot; 4 sample(s)</h3>
 <p class="note">Objective problems (file, structure, empty or image-filling masks). Never cut by --budget.</p>
-<ul><li><code>S001</code> Image without a mask: 1 sample(s)</li><li><code>S003</code> Image and mask sizes differ: 1 sample(s)</li><li><code>T001</code> Empty mask: 1 sample(s)</li><li><code>T006</code> Mask covers (almost) the whole image: 1 sample(s)</li></ul>
+<ul><li><code>S001</code> Image without a mask: 1 sample(s)</li><li><code>S003</code> Image and mask sizes differ: 1 sample(s)</li><li><code>T001</code> Empty mask: 1 sample(s)</li><li><code>T006</code> Mask covers (almost) the whole image: 1 sample(s) <span class="note definite-note">(an object can legitimately fill the image)</span></li></ul>
 <p><a href="#tab=error" class="go">Go there</a></p><p class="note" id="absolute-kinds">Absolute findings by kind (samples): 1 image without mask (S001), 1 size mismatch (S003), 1 empty mask (T001), 1 mask fills the image (T006).</p></div>
 <div class="panel-box" id="group-uncertain">
 <h3>To review (heuristic or extreme for this dataset) &middot; 5 sample(s)</h3>
@@ -1005,7 +1005,7 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 <p><strong>Command</strong></p>
 <pre><code id="command">seglint demo  (then: seglint check data --report r.html)</code></pre>
 <p>To change a threshold, put its key in seglint.toml (for example [thresholds] small_hole_warn_area_frac = 0.004) and run the command again. seglint check --explain-config prints every value and where it comes from; seglint calibrate proposes values for your data.</p>
-<details id="provenance"><summary>Config provenance (48 values: value &rarr; source)</summary>
+<details id="provenance"><summary>Config provenance (49 values: value &rarr; source)</summary>
 <div class="scroll">
 <table>
 <tr><th>key</th><th>value</th><th>source</th></tr>
@@ -1018,6 +1018,7 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 <tr><td>classes</td><td>{}</td><td>default</td></tr>
 <tr><td>experimental</td><td>False</td><td>default</td></tr>
 <tr><td>include_profile_checks</td><td>False</td><td>default</td></tr>
+<tr><td>max_examples</td><td>50</td><td>default</td></tr>
 <tr><td>thresholds.speckle_max_area_frac</td><td>0.0001</td><td>default</td></tr>
 <tr><td>thresholds.max_components_per_class</td><td>10</td><td>default</td></tr>
 <tr><td>thresholds.near_dup_hamming</td><td>6</td><td>default</td></tr>

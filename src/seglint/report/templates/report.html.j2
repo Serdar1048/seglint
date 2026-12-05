@@ -173,7 +173,7 @@ footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 <div class="panel-box" id="group-definite">
 <h3>{{ t.group_definite }} &middot; {{ t.group_samples.format(n=start.n_definite) }}</h3>
 <p class="note">{{ t.group_definite_help }}</p>
-{% if start.definite %}<ul>{% for a in start.definite %}<li><code>{{ a.check }}</code> {{ a.name }}: {{ t.group_samples.format(n=a.samples) }}</li>{% endfor %}</ul>
+{% if start.definite %}<ul>{% for a in start.definite %}<li><code>{{ a.check }}</code> {{ a.name }}: {{ t.group_samples.format(n=a.samples) }}{% if a.check in t.definite_notes %} <span class="note definite-note">{{ t.definite_notes[a.check] }}</span>{% endif %}</li>{% endfor %}</ul>
 {% else %}<p id="definite-clean">{{ start.definite_clean }}</p>{% endif %}
 {% if start.definite_link %}<p><a href="#{{ start.definite_link }}" class="go">{{ t.go_there }}</a></p>{% endif %}
 {% if absolute_kinds %}<p class="note" id="absolute-kinds">Absolute findings by kind (samples): {% for a in absolute_kinds %}{{ a.samples }} {{ a.label }} ({{ a.check }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}

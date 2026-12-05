@@ -99,6 +99,8 @@ TEXT: dict[str, str] = {
     "group_definite": "Definite defects",
     "group_definite_help": "Objective problems (file, structure, empty or image-filling masks). "
     "Never cut by --budget.",
+    # short caveats shown next to a check in the "Definite defects" box (severity unchanged)
+    "definite_notes": {"T006": "(an object can legitimately fill the image)"},
     "group_uncertain": "To review (heuristic or extreme for this dataset)",
     "group_uncertain_help": "A fixed but heuristic limit was crossed, or the mask is extreme "
     "relative to the rest of this dataset. Often a defect, sometimes a correct but unusual mask.",
