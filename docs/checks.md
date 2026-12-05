@@ -270,7 +270,9 @@ than the stride can be dropped; specks defined relative to the image area are al
 ### G005 - jagged boundary (WARNING, scope: dataset)
 > **Status: EXPERIMENTAL, off by default.** The G005 roughness check scored at chance level in
 > the controlled perturbation benchmark with a smooth, hole-free boundary perturbation (AUROC
-> 0.49-0.53, see [docs/benchmarks.md](benchmarks.md#rough-boundary-v2-and-the-realistic-mix)),
+> 0.49-0.53 in the "rough boundary v2" run, realistic layout, code `8cb46fa`; 0.48-0.52 in the
+> final benchmark's "old defaults" run with G005 on, code `ba5a682`; both are AUROCs of the overall
+> score with G005 on, see [docs/benchmarks.md](benchmarks.md#rough-boundary-v2-and-the-realistic-mix)),
 > so it runs only with `--experimental` or `experimental = true` in seglint.toml.
 
 - Catches: components (speckles excluded) whose `perimeter / sqrt(area)` (perimeter from
@@ -1227,7 +1229,7 @@ highest. Synthetic accuracy is in the per-check sections above.
 | G002 speckles | on | uncertain (heuristic floor) | **measured, strong** | top check of specks and fragments; ISIC originals rarely flagged |
 | G003 small holes | on | uncertain (heuristic floor) | **measured, strong** | `holes`: 73% / 87% / 97% WARNING, AUROC 0.91-0.98 |
 | G004 border, T003 resolution | off (profile) | not ranked (profile) | measured: no ranking value | old defaults raise the flag rate of shifted/dilated masks (13% -> 30%) but not their AUROC (0.44-0.55) |
-| G005 jagged boundary | off (experimental) | uncertain | measured: chance | with G005 on (old-defaults run) smooth `rough_boundary` AUROC 0.48-0.52; earlier v2 benchmark 0.49-0.53 |
+| G005 jagged boundary | off (experimental) | uncertain | measured: chance | with G005 on (old-defaults run) smooth `rough_boundary` AUROC 0.48-0.52 (final benchmark, ISIC realistic, `ba5a682`); earlier "rough boundary v2" run 0.49-0.53 (realistic layout, `8cb46fa`) |
 | R001 area fraction | on | uncertain | measured: weak on ISIC, partly on Pet | heavy dilation/erosion not caught on ISIC (wide size range); Pet `erode_heavy_25` AUROC 0.81, R001 top check in 8 of 13 |
 | R002 position | on | uncertain | **measured, strong for relocation** | `relocate_heavy` 0.89, `relocate_far` 0.96; with R off both fall to 0.50 (ablation) |
 | R003 shape | on | uncertain | rarely decisive | top check in at most 3 caught masks per variant |

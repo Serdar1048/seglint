@@ -245,8 +245,9 @@ class G004(BaseCheck):
 @register
 class G005(BaseCheck):
     """Jagged boundary. EXPERIMENTAL, off by default: in the controlled perturbation benchmark
-    (smooth, hole-free boundary roughening) it scored at chance level, AUROC 0.49-0.53
-    (docs/benchmarks.md, "Rough boundary v2 and the realistic mix")."""
+    (smooth, hole-free boundary roughening) it scored at chance level: AUROC 0.49-0.53 in the
+    "rough boundary v2" run and 0.48-0.52 in the final benchmark with G005 on (docs/benchmarks.md,
+    "Which run each G005 AUROC range comes from")."""
 
     id = "G005"
     default_severity = Severity.WARNING

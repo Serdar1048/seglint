@@ -327,6 +327,17 @@ Realistic (30 perturbed among 300):
   - The threshold is 10 scaled MADs.
   - The measure is taken on the 1024 px analysis grid, which smooths fine wiggles.
 
+**Which run each G005 AUROC range comes from** (added later; the numbers above are unchanged).
+Two ranges are quoted for G005 in these docs. Both are AUROCs of seglint's overall suspicion score
+on smooth `rough_boundary` masks with G005 switched on, not of G005 alone:
+- **0.49-0.53**: this v2 run (code `8cb46fa`, parameters `bec89cd`; G005 was on by default then),
+  realistic layout, light / medium / heavy = 0.49 / 0.53 / 0.53 (the paired layout gives
+  0.51 / 0.51 / 0.52, inside the same range).
+- **0.48-0.52**: the final benchmark below, ISIC realistic layout, the "old defaults" run (code
+  `ba5a682` with `--include-profile-checks --experimental`, so G004, T003 and G005 on), light /
+  medium / heavy = 0.48 / 0.52 / 0.51. With the v0.1 defaults (G005 off) the same kinds give
+  0.46-0.48.
+
 ## Final perturbation benchmark: pre-registered expectations
 
 Written and committed **before any run** of this benchmark. Nothing below may be edited after the
