@@ -104,16 +104,16 @@ def _check_command(line: str, per_cmd, top) -> str | None:
         return None  # a placeholder such as `seglint <command> --help`
     if name not in per_cmd:
         return f"unknown command {name!r} in: {line}"
-    bad = [t for t in rest[1:] if re.match(r"^--?[a-z]", t) and t.split("=")[0] not in per_cmd[name]]
+    opts = [t for t in rest[1:] if re.match(r"^--?[a-z]", t)]
+    bad = [t for t in opts if t.split("=")[0] not in per_cmd[name]]
     return f"unknown option(s) {bad} for `seglint {name}` in: {line}" if bad else None
 
 
 @pytest.mark.parametrize("path", MD_FILES, ids=lambda p: p.name)
 def test_documented_commands_and_options_exist(path):
     per_cmd, top = _options()
-    problems = [
-        p for c in _commands(path.read_text(encoding="utf-8")) if (p := _check_command(c, per_cmd, top))
-    ]
+    found = [_check_command(c, per_cmd, top) for c in _commands(path.read_text(encoding="utf-8"))]
+    problems = [p for p in found if p]
     assert not problems, "\n".join(problems)
 
 
