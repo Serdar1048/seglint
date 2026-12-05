@@ -357,10 +357,11 @@ def build(args: argparse.Namespace) -> None:
 
     overlap = []
     if args.blind_key:
-        with open(args.blind_key, encoding="utf-8") as f:
-            blind = {r["gercek_id"]: r for r in csv.DictReader(f)}
+        from blind_test import read_key  # same folder; also reads old key.csv files
+
+        blind = {r["sample_id"]: r for r in read_key(Path(args.blind_key)).values()}
         overlap = [
-            {"sample": s, "blind_no": blind[s]["no"], "blind_flagged": blind[s]["isaretli_mi"]}
+            {"sample": s, "blind_no": blind[s]["item"], "blind_flagged": blind[s]["flagged"]}
             for s in ids
             if s in blind
         ]

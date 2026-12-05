@@ -35,7 +35,22 @@ import numpy as np
 from PIL import Image
 
 PAIR_CHECKS = {"L001", "L002", "L003", "L004"}
-LABELS = {"OK", "SORUNLU", "EMIN_DEGILIM"}
+LABELS = {"OK", "PROBLEM", "UNSURE"}
+KEY_COLUMNS = ["item", "sample_id", "flagged", "check", "score", "severity", "all_checks"]
+LABEL_COLUMNS = ["item", "verdict", "note"]
+
+# Old-file compatibility only: earlier versions of this script wrote Turkish column names, labels
+# and yes/no values. analyze() still reads such key.csv / labels.csv files; nothing new is
+# written with these names.
+OLD_COLUMNS = {
+    "no": "item", "gercek_id": "sample_id", "isaretli_mi": "flagged", "kontrol": "check",
+    "skor": "score", "siddet": "severity", "tum_kontroller": "all_checks", "karar": "verdict",
+    "not": "note",
+}  # fmt: skip
+OLD_VERDICTS = {"SORUNLU": "PROBLEM", "EMIN_DEGILIM": "UNSURE"}
+OLD_FLAGGED = {"evet": "yes", "hayir": "no"}
+OLD_LETTERS = {"\u0130": "I", "\u011e": "G"}  # dotted capital I, G with breve (Turkish keyboard)
+OLD_ENCODING = "cp1254"  # labels saved by a spreadsheet program with a Turkish locale
 PANEL_H = 480
 
 
@@ -142,9 +157,7 @@ def prepare(args: argparse.Namespace) -> None:
     suffix = f"{args.mask_suffix}.png"
     all_ids = sorted(p.name[: -len(suffix)] for p in Path(args.masks).glob(f"*{suffix}"))
     picked, unflagged, info = select(run, all_ids, args.n, args.seed)
-    rows = [dict(c, isaretli_mi="evet") for c in picked] + [
-        dict(c, isaretli_mi="hayir") for c in unflagged
-    ]
+    rows = [dict(c, flagged="yes") for c in picked] + [dict(c, flagged="no") for c in unflagged]
     random.Random(args.seed).shuffle(rows)
 
     out = Path(args.out)
@@ -155,20 +168,18 @@ def prepare(args: argparse.Namespace) -> None:
 
     images, masks = Path(args.images), Path(args.masks)
     for k, r in enumerate(rows, start=1):
-        r["no"] = f"{k:03d}"
+        r["item"] = f"{k:03d}"
         img_path = next(images.glob(f"{r['id']}.*"))
         mask_path = masks / f"{r['id']}{args.mask_suffix}.png"
-        panel(img_path, mask_path).save(review / f"{r['no']}.png")
+        panel(img_path, mask_path).save(review / f"{r['item']}.png")
 
     with open(out / "key.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(
-            ["no", "gercek_id", "isaretli_mi", "kontrol", "skor", "siddet", "tum_kontroller"]
-        )
+        w.writerow(KEY_COLUMNS)
         for r in rows:
             score = f"{r['score']:.4f}" if r["score"] != "" else ""
             w.writerow(
-                [r["no"], r["id"], r["isaretli_mi"], r["check"], score, r["severity"],
+                [r["item"], r["id"], r["flagged"], r["check"], score, r["severity"],
                  " ".join(r["all_checks"])]
             )  # fmt: skip
     labels = out / "labels.csv"
@@ -176,9 +187,9 @@ def prepare(args: argparse.Namespace) -> None:
         raise SystemExit(f"{labels} exists; refusing to overwrite labels (use --force)")
     with open(labels, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["no", "karar", "not"])
+        w.writerow(LABEL_COLUMNS)
         for r in rows:
-            w.writerow([r["no"], "", ""])
+            w.writerow([r["item"], "", ""])
     info.update(
         seed=args.seed,
         n_each=args.n,
@@ -199,73 +210,102 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
-def _read_labels(path: Path) -> dict[str, dict]:
-    raw = None
-    for enc in ("utf-8-sig", "cp1254"):
+def _rows(text: str) -> list[dict]:
+    """CSV rows with the current column names (old column names are renamed)."""
+    lines = text.splitlines()
+    dialect = csv.Sniffer().sniff(lines[0], delimiters=",;\t")
+    rows = []
+    for r in csv.DictReader(lines, dialect=dialect):
+        rows.append(
+            {OLD_COLUMNS.get(k.strip(), k.strip()): (v or "").strip() for k, v in r.items()}
+        )
+    return rows
+
+
+def _read_text(path: Path) -> str:
+    for enc in ("utf-8-sig", OLD_ENCODING):
         try:
-            raw = path.read_text(encoding=enc)
-            break
+            return path.read_text(encoding=enc)
         except UnicodeDecodeError:
             continue
-    dialect = csv.Sniffer().sniff(raw.splitlines()[0], delimiters=",;\t")
+    raise SystemExit(f"cannot decode {path}")
+
+
+def read_key(path: Path) -> dict[str, dict]:
+    """item -> key row (sample_id, flagged yes/no, check, score, severity, all_checks)."""
     out = {}
-    for r in csv.DictReader(raw.splitlines(), dialect=dialect):
-        no = (r.get("no") or "").strip().zfill(3)
-        karar = (r.get("karar") or "").strip().upper().replace("İ", "I").replace("Ğ", "G")
-        out[no] = {"karar": karar, "not": (r.get("not") or "").strip()}
+    for r in _rows(_read_text(path)):
+        r["flagged"] = OLD_FLAGGED.get(r.get("flagged", ""), r.get("flagged", ""))
+        out[r["item"].zfill(3)] = r
     return out
+
+
+def read_labels(path: Path) -> dict[str, dict]:
+    """item -> {"verdict": OK | PROBLEM | UNSURE | "" | other, "note": text}."""
+    out = {}
+    for r in _rows(_read_text(path)):
+        verdict = r.get("verdict", "").upper()
+        for old, new in OLD_LETTERS.items():
+            verdict = verdict.replace(old, new)
+        verdict = OLD_VERDICTS.get(verdict, verdict)
+        out[r["item"].zfill(3)] = {"verdict": verdict, "note": r.get("note", "")}
+    return out
+
+
+def analyze_files(out: Path) -> dict:
+    labels = read_labels(out / "labels.csv")
+    key = read_key(out / "key.csv")
+
+    missing = [item for item in key if labels.get(item, {}).get("verdict", "") == ""]
+    given = {v["verdict"] for v in labels.values() if v["verdict"]}
+    bad = sorted(given - LABELS)
+    if missing or bad:
+        raise SystemExit(f"unlabelled: {missing}  invalid values: {bad}")
+
+    rows = [dict(key[item], **labels[item]) for item in sorted(key)]
+    unsure = [r for r in rows if r["verdict"] == "UNSURE"]
+    decided = [r for r in rows if r["verdict"] != "UNSURE"]
+
+    def frac(group: list[dict]) -> dict:
+        k = sum(r["verdict"] == "PROBLEM" for r in group)
+        lo, hi = wilson(k, len(group))
+        return {"problem": k, "n": len(group), "rate": k / len(group) if group else None,
+                "wilson95": [lo, hi]}  # fmt: skip
+
+    flagged = [r for r in decided if r["flagged"] == "yes"]
+    unflagged = [r for r in decided if r["flagged"] == "no"]
+    per_check = {}
+    for check in sorted({r["check"] for r in flagged}):
+        per_check[check] = frac([r for r in flagged if r["check"] == check])
+
+    return {
+        "unsure": {
+            "total": len(unsure),
+            "flagged": sum(r["flagged"] == "yes" for r in unsure),
+            "unflagged": sum(r["flagged"] == "no" for r in unsure),
+        },
+        "flagged_problem_rate": frac(flagged),
+        "unflagged_problem_rate": frac(unflagged),
+        "flagged_problem_rate_per_check": per_check,
+        "flagged_but_ok": [
+            {
+                k: r[k]
+                for k in ("item", "sample_id", "check", "score", "severity", "all_checks", "note")
+            }
+            for r in sorted(flagged, key=lambda r: -float(r["score"] or 0))
+            if r["verdict"] == "OK"
+        ],  # fmt: skip
+        "missed": [
+            {k: r[k] for k in ("item", "sample_id", "note")}
+            for r in unflagged
+            if r["verdict"] == "PROBLEM"
+        ],
+    }
 
 
 def analyze(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    labels = _read_labels(out / "labels.csv")
-    with open(out / "key.csv", encoding="utf-8") as f:
-        key = {r["no"]: r for r in csv.DictReader(f)}
-
-    missing = [no for no in key if labels.get(no, {}).get("karar", "") == ""]
-    bad = sorted({v["karar"] for v in labels.values() if v["karar"] and v["karar"] not in LABELS})
-    if missing or bad:
-        raise SystemExit(f"unlabelled: {missing}  invalid values: {bad}")
-
-    rows = [dict(key[no], **labels[no]) for no in sorted(key)]
-    unsure = [r for r in rows if r["karar"] == "EMIN_DEGILIM"]
-    decided = [r for r in rows if r["karar"] != "EMIN_DEGILIM"]
-
-    def frac(group: list[dict]) -> dict:
-        k = sum(r["karar"] == "SORUNLU" for r in group)
-        lo, hi = wilson(k, len(group))
-        return {"sorunlu": k, "n": len(group), "oran": k / len(group) if group else None,
-                "wilson95": [lo, hi]}  # fmt: skip
-
-    flagged = [r for r in decided if r["isaretli_mi"] == "evet"]
-    unflagged = [r for r in decided if r["isaretli_mi"] == "hayir"]
-    per_check = {}
-    for check in sorted({r["kontrol"] for r in flagged}):
-        per_check[check] = frac([r for r in flagged if r["kontrol"] == check])
-
-    result = {
-        "emin_degilim": {
-            "toplam": len(unsure),
-            "isaretli": sum(r["isaretli_mi"] == "evet" for r in unsure),
-            "isaretsiz": sum(r["isaretli_mi"] == "hayir" for r in unsure),
-        },
-        "isabet_isaretliler": frac(flagged),
-        "kacirma_isaretsizler": frac(unflagged),
-        "kontrol_bazinda_isabet": per_check,
-        "isabetsiz_isaretliler": [
-            {
-                k: r[k]
-                for k in ("no", "gercek_id", "kontrol", "skor", "siddet", "tum_kontroller", "not")
-            }
-            for r in sorted(flagged, key=lambda r: -float(r["skor"] or 0))
-            if r["karar"] == "OK"
-        ],  # fmt: skip
-        "kacirilanlar": [
-            {k: r[k] for k in ("no", "gercek_id", "not")}
-            for r in unflagged
-            if r["karar"] == "SORUNLU"
-        ],
-    }
+    result = analyze_files(out)
     (out / "analysis.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), "utf-8")
     print(json.dumps(result, indent=2, ensure_ascii=False))
 

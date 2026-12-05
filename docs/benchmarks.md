@@ -83,8 +83,10 @@ Nothing (checks, thresholds, tests) was changed before or after the labelling.
 - Unflagged group (30): random draw (seed 42) from the 2035 samples that no check mentions at
   all, including as the second sample of a pair.
 - The 60 were shuffled (seed 42), renumbered 001-060 and shown as image | mask | overlay with no
-  id, check name or score. Allowed labels: OK, SORUNLU (clearly wrong or suspicious mask),
-  EMIN_DEGILIM (unsure). The reviewer used no EMIN_DEGILIM label.
+  id, check name or score. Allowed labels: OK, PROBLEM (clearly wrong or suspicious mask),
+  UNSURE. The reviewer used no UNSURE label. The run reported here used the labels SORUNLU
+  (= PROBLEM) and EMIN_DEGILIM (= UNSURE); the script now writes English names and still reads
+  the old ones.
 
 > **Old defaults.** These results were measured with seglint's earlier defaults, when G004
 > (border contact), T003 (resolution outliers) and G005 (jagged boundary) were on. 15 of the 30
@@ -92,7 +94,7 @@ Nothing (checks, thresholds, tests) was changed before or after the labelling.
 > dataset-profile information and G005 is experimental, all off by default, so the flagged group
 > would look different with the current defaults. A re-measurement with the new defaults is planned.
 
-**Results** ("problematic" = labelled SORUNLU; 95% intervals are Wilson score intervals):
+**Results** ("problematic" = labelled PROBLEM; 95% intervals are Wilson score intervals):
 
 | Group | Problematic | Rate | 95% interval |
 |---|---|---|---|
