@@ -24,3 +24,7 @@ bench_out/
 
 # personal study notes (not published)
 notes/
+
+# local working instructions for the coding assistant (internal, not published)
+CLAUDE.md
+.claude/
