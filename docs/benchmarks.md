@@ -1214,3 +1214,66 @@ report; same `src/`, the commits differ only in scripts and docs).
 
 Contact sheets of the 8 highest-scoring findings per check were looked at locally; they contain
 VOC images and are not in this repository.
+
+### Post-hoc change: ignore pixels (made after the VOC run; not pre-registered)
+
+Everything above in this VOC part (the pre-registration and the results) is unchanged. This
+change was made **after** looking at the VOC results, so VOC is no test of it: the numbers below
+only show what it does on VOC (a regression check), and they are flag rates, not error rates.
+
+**What was found.** VOC outlines every object with a band of 255 (ignore). In masks such as
+`train/2010_002938` (class 12: all 307 specks next to 255), the band cuts class pixels along thin
+outlines into islands of 1-5 px, which G002 counted as specks. In `train/2007_001487` (class 4)
+the two "small holes" behind a G003 WARNING hold only 255 pixels: void regions, not gaps in the
+annotation.
+
+**What changed** (same principle for both checks; thresholds unchanged):
+- G002: a component with a pixel next to an ignore pixel (8-neighbourhood, 1 px) is not counted
+  as a speck, also in the speck count of its relative tier.
+- G003: an enclosed non-class region that holds at least one ignore pixel is not a hole, also in
+  the hole share of its relative tier.
+
+Same command before and after (`--workers 8 --budget 30`; ISIC with `--mask-suffix _segmentation
+--binary`, VOC with `--classes classes.json`); before = commit `0fa1171`, after = the commit that
+adds this section. Samples flagged per check:
+
+| Check | ISIC before | ISIC after | VOC before | VOC after |
+|---|---:|---:|---:|---:|
+| G001 | 0 | 0 | 129 (4.4%) | 129 (4.4%) |
+| G002 | 0 | 0 | 930 (31.9%), 923 WARNING | 3 (0.1%), 1 WARNING |
+| G003 | 319 (12.3%), 95 WARNING | 319 (12.3%), 95 WARNING | 539 (18.5%), 485 WARNING | 16 (0.5%), 1 WARNING |
+| L002 | 40 (1.5%) | 40 (1.5%) | 0 | 0 |
+| L004 | 10 (0.4%) | 10 (0.4%) | 0 | 0 |
+| R001 | 3 (0.1%) | 3 (0.1%) | 29 (1.0%) | 29 (1.0%) |
+| R002 | 146 (5.6%) | 146 (5.6%) | 101 (3.5%) | 101 (3.5%) |
+| R003 | 39 (1.5%) | 39 (1.5%) | 93 (3.2%) | 93 (3.2%) |
+| R004 | 9 (0.3%) | 9 (0.3%) | 79 (2.7%) | 79 (2.7%) |
+| T005 | 0 | 0 | 3 (0.1%) | 3 (0.1%) |
+| T006 | 9 (0.3%) | 9 (0.3%) | 8 (0.3%) | 8 (0.3%) |
+| **any finding** | 521 (20.1%) | 521 (20.1%) | 1339 (46.0%) | 385 (13.2%) |
+| **most severe WARNING or ERROR** | 116 (4.5%) | 116 (4.5%) | 1176 (40.4%) | 145 (5.0%) |
+
+- **ISIC is unchanged:** the JSON output (583 findings, the review list and the dataset normals)
+  is byte-identical before and after. With `--binary` an ISIC mask holds no ignore pixel.
+- **VOC:** only G002 and G003 change, and only the speck-count and hole-share normals in "This
+  dataset's normal". The findings of every other check are identical. The VOC "before" column
+  reproduces the results above.
+
+**Limits of this change.**
+- On VOC the band outlines almost every object: 11665 of the 11671 objects (components above the
+  speck limit) touch an ignore pixel. G002 therefore sees only specks away from the band, and a
+  real stray pixel inside the band is no longer found.
+- A background region that holds both background and ignore pixels (for example
+  `train/2007_001487`, a 197 px region of 22 background and 175 ignore pixels) is no longer a
+  hole, even if part of it is a real gap.
+- After the change the median small-hole share is about 0 in most VOC classes, so the relative
+  tier of G003 gives INFO for shares as small as 0.0007% (15 INFO findings). Not changed.
+
+**Relative checks and the background class (checked, not changed).** The background class
+(`background_index`, 0 on VOC) has no components, so it is in none of the relative statistics.
+The wide VOC normal ranges of R004 (all classes 1-14.8 objects; person, chair, boat, motorbike,
+horse and cow 1-73) come from the scale: the object count is judged on a log scale, and for small
+counts (person: median 2, p25 1, p75 3) the scaled MAD of the logs is about 1.03, so median 2
+times exp(3.5 x 1.03) gives about 73. Applying the ignore rule to R004 would not help: nearly every VOC
+object touches the band. A possible change (not made): a different transform or an upper bound on
+the scale for object counts.

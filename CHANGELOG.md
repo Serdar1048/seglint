@@ -69,6 +69,18 @@ All notable changes to seglint are listed here. The format follows
 - Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a
   test keeps it in step with docs/checks.md. All report text is in `seglint/report/text.py`.
 
+### Fixed (found on a second dataset; a post-hoc behaviour change)
+
+- **Ignore pixels no longer count as specks (G002) or holes (G003).** Found on Pascal VOC 2012,
+  whose 255 void band cuts class pixels into islands and leaves void regions inside objects; the
+  change was made after that run, so VOC is no test of it.
+  - G002: a component next to an ignore pixel (8-neighbourhood) is not a speck.
+  - G003: an enclosed region that holds an ignore pixel is not a hole.
+  - Both also apply to the relative tier of each check. Thresholds are unchanged.
+  - ISIC 2018 results are byte-identical. On VOC, G002 flags 3 samples instead of 930 and G003
+    16 instead of 539; every other check is unchanged (docs/benchmarks.md, "Post-hoc change:
+    ignore pixels").
+
 ## [0.1.0] - 2026-12-03
 
 First public release. It includes the changes labelled v0.1.1, v0.1.1b and v0.1.1c in

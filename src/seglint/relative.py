@@ -61,8 +61,13 @@ def _hole_shares(r: SampleRecord, cfg) -> dict[int, float]:
 def _speck_counts(r: SampleRecord, cfg) -> dict[int, float]:
     """class -> number of speckle components for every foreground class present (G002 rule)."""
     comps_by_cls, area, _, _ = small_view(r)
+
+    def specks(cls, comps):
+        lim = speckle_limit(cfg, cls, area)
+        return float(sum(1 for c in comps if c.area <= lim and not c.touches_ignore))
+
     return {
-        cls: float(sum(1 for c in comps if c.area <= speckle_limit(cfg, cls, area)))
+        cls: specks(cls, comps)
         for cls, comps in comps_by_cls.items()
         if cls != cfg.background_index and comps
     }

@@ -213,6 +213,12 @@ than the stride can be dropped; specks defined relative to the image area are al
 > **Current behaviour:** 3 or more specks in a class are a WARNING everywhere. 1-2 specks give an
 > INFO only when the class's speck count is extreme relative to this dataset (relative tier); see
 > "What changed in G001-G005" below. The measurements in this section were taken before that tier.
+>
+> **Ignore pixels (post-hoc change, found on a second dataset):** a component with a pixel next
+> to an ignore pixel (8-neighbourhood) is not counted as a speck: it is a piece that an ignore
+> band cut off. Where a void band outlines every object (Pascal VOC), G002 therefore sees only
+> specks away from the band. ISIC results are unchanged. See docs/benchmarks.md, "Post-hoc
+> change: ignore pixels".
 
 - Catches: components with area <= `max(4, speckle_max_area_frac * grid area)` (grid pixels).
 - Threshold: `speckle_max_area_frac = 1e-4` (initial default). Measured ISIC flag rate by value: 0
@@ -234,6 +240,11 @@ than the stride can be dropped; specks defined relative to the image area are al
 > it, a finding (INFO) is raised only when the share is extreme relative to this dataset (relative
 > tier); see "What changed in G001-G005" below. The measurements in this section were taken before
 > that tier.
+>
+> **Ignore pixels (post-hoc change, found on a second dataset):** an enclosed region that holds
+> at least one ignore pixel is a void region, not a hole, and is not counted (also when part of
+> it is background). ISIC results are unchanged. See docs/benchmarks.md, "Post-hoc change: ignore
+> pixels".
 
 - Catches: holes inside a class with area <= `small_hole_max_area_frac * grid area`, found via
   the `findContours` (RETR_CCOMP) hierarchy, exact area from the complement's components.

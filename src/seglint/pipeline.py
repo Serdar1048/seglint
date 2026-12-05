@@ -86,10 +86,19 @@ def extract_components(
 
     Perimeter is cv2.arcLength of the closed outer contour (contour points are boundary pixel
     centres, so a w x h filled rectangle has perimeter 2*((w-1)+(h-1))). A hole is a 4-connected
-    non-class region that does not touch the image border; its area is exact.
+    non-class region that does not touch the image border and holds no ignore pixel (a void
+    region is not a gap in the annotation); its area is exact. `touches_ignore` marks components
+    next to an ignore pixel (8-neighbourhood).
     """
     out: dict[int, list[ComponentStat]] = {}
     h, w = mask.shape
+    ignore = mask == ignore_index
+    has_ignore = bool(ignore.any())
+    near_ignore = (
+        cv2.dilate(ignore.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+        if has_ignore
+        else None
+    )
     for cls in _present_classes(mask):
         if cls == ignore_index or cls in skip:
             continue
@@ -110,12 +119,16 @@ def extract_components(
                 has_holes = True
         if has_holes:
             nb, lb, sb, _ = cv2.connectedComponentsWithStats(1 - binm, connectivity=4)
+            void = np.bincount(lb[ignore], minlength=nb) > 0 if has_ignore else None
             for j in range(1, nb):
                 x, y, bw, bh, area = (int(v) for v in sb[j])
                 if x == 0 or y == 0 or x + bw == w or y + bh == h:
                     continue  # open to the outside: background, not a hole
+                if void is not None and void[j]:
+                    continue  # holds ignore pixels: a void region, not a hole
                 x0 = x + int(np.argmax(lb[y, x : x + bw] == j))  # first pixel of the top row
                 holes[int(labels[y - 1, x0])].append(area)
+        touch = np.bincount(labels[near_ignore], minlength=n) > 0 if has_ignore else None
         out[cls] = [
             ComponentStat(
                 int(stats[i, cv2.CC_STAT_AREA]),
@@ -124,6 +137,7 @@ def extract_components(
                 len(holes[i]),
                 tuple(holes[i]),
                 bperim[i],
+                bool(touch[i]) if touch is not None else False,
             )
             for i in range(1, n)
         ]

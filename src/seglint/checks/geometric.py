@@ -116,7 +116,8 @@ class G002(_RelativeTier, BaseCheck):
             if cls == cfg.background_index:
                 continue
             lim = _speckle_limit(cfg, cls, area)
-            areas = sorted(c.area for c in comps if c.area <= lim)
+            # a piece next to ignore pixels was cut off by the ignore band: not a speck
+            areas = sorted(c.area for c in comps if c.area <= lim and not c.touches_ignore)
             if areas:
                 warn = cfg.thresholds.for_class(cls, "speckle_warn_count")
                 out.append(

@@ -46,10 +46,14 @@ class ComponentStat:
     bbox: tuple[int, int, int, int]  # x, y, w, h
     perimeter: float  # cv2.arcLength of the closed outer contour, in analysis-grid pixels
     n_holes: int = 0
-    hole_areas: tuple[int, ...] = ()  # pixel area of each hole (enclosed non-class region)
+    # pixel area of each hole: an enclosed non-class region that holds no ignore pixel
+    hole_areas: tuple[int, ...] = ()
     # Length of the outer contour that runs along the image border (same unit as `perimeter`);
     # border_perimeter / perimeter is the share of the outline that is cut by the image edge.
     border_perimeter: float = 0.0
+    # True when a pixel of the component is next to (8-neighbourhood) an ignore pixel: a piece the
+    # ignore band cut off, not counted as a speck by G002.
+    touches_ignore: bool = False
 
 
 @dataclass(frozen=True)
