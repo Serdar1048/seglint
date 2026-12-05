@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "seglint"
 dynamic = ["version"]
-description = "A health check for segmentation masks that never needs a model or the images' content."
+description = "A model-free health check for segmentation masks: finds broken masks and duplicate images before training."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
