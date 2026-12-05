@@ -50,10 +50,6 @@ def _scan(directory: Path) -> tuple[list[Path], int]:
     return sorted(keep), junk
 
 
-def _files(directory: Path) -> list[Path]:
-    return _scan(directory)[0]
-
-
 def _subdirs(directory: Path) -> list[Path]:
     return sorted(p for p in directory.iterdir() if p.is_dir() and not is_junk_name(p.name, True))
 

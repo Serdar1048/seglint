@@ -61,12 +61,6 @@ def dhash(image: np.ndarray) -> int:
     return _dhash_from(_reduced_gray(image))
 
 
-def image_hashes(image: np.ndarray) -> tuple[int, int]:
-    """(pHash, dHash) with one pass over the full-size image."""
-    g = _reduced_gray(image)
-    return _phash_from(g), _dhash_from(g)
-
-
 def hamming(a: int, b: int) -> int:
     return (a ^ b).bit_count()
 

@@ -85,6 +85,8 @@ print(result.dataset_normal["reference"])  # judged against the frozen statistic
 ```
 
 `write_toml()` refuses to overwrite a file it did not write unless `force=True`.
+`cal.to_toml()` returns the same TOML text without writing a file (for a preview or your own
+writer).
 
 ## Errors
 

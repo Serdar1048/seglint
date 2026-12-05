@@ -93,6 +93,14 @@ def test_calibrate_writes_a_valid_toml_and_keeps_the_user_part(demo_root, tmp_pa
     cal.write_toml(foreign, force=True)
 
 
+def test_calibration_to_toml_returns_the_text_without_writing(demo_root, tmp_path):
+    cal = seglint.calibrate(demo_root, sensitivity="relaxed")
+    text = cal.to_toml()
+    assert text == cal.to_dict()["toml"]
+    assert tomllib.loads(text)["calibrated"]["thresholds"]["relative_k"] == 5.0
+    assert not list(tmp_path.iterdir())  # nothing written
+
+
 def test_usage_errors_raise_seglint_error(tmp_path):
     with pytest.raises(seglint.SeglintError):
         seglint.check(tmp_path / "missing")

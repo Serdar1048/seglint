@@ -38,8 +38,6 @@ from seglint.relative import (
     skip_reason,
 )
 
-RELATIVE_IDS = {"R000", "R001", "R002", "R003", "R004", "G005"}
-
 # Absolute = an objective, definite defect that is not open to interpretation: file/structure
 # errors (S001-S008), an empty mask (T001), a near-empty mask (T005), a mask filling the image
 # (T006). A sample with such a finding is never cut by `--budget`.
@@ -57,10 +55,6 @@ ABSOLUTE_LABELS = {
     "S007": "EXIF orientation mismatch", "S008": "lossy mask format", "T001": "empty mask",
     "T005": "near-empty mask", "T006": "mask fills the image",
 }  # fmt: skip
-
-
-def is_relative(issue: Issue) -> bool:
-    return issue.check_id in RELATIVE_IDS or issue.data.get("tier") == "relative"
 
 
 # T005/T006 (changed after the final benchmark): only their WARNING tier (below 0.01% / from 99%
