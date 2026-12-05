@@ -62,13 +62,13 @@ seglint check <DATASET> --report report.html
 summary table and writes the report. Open the report and start with its first page, "Where to
 start" ([report.md](report.md) explains every part).
 
-Before the first full run, answer three questions about your masks; each answer is one option:
+Before the first full run, answer four questions about your masks; each answer is one option:
 
 | Question | If yes | Option |
 |---|---|---|
 | Are masks named differently from their images (other than `_mask`, `_segmentation`, `_gt`)? | tell seglint the suffix | `--mask-suffix _label` |
 | Do masks hold only 0 (background) and 255 (object)? | read 255 as the object | `--binary` |
-| Is the void / unlabelled value something other than 255? | give the value | `--ignore-index 0` |
+| Is the void / unlabelled value something other than 255? | give the value | `--ignore-index 254` |
 | Do you know the class list? (recommended) | values outside it are reported (S005) | `--classes classes.json` |
 
 `classes.json` is a JSON object from class id to name, or a list of names in id order:
