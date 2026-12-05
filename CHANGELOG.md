@@ -60,6 +60,8 @@ All notable changes to seglint are listed here. The format follows
   `Result.timing` holds the same numbers. Timing never changes a finding and is not in the JSON.
 - New script (not part of the package): `scripts/time_report.py`, the median time per stage
   over several runs.
+- `scripts/prepare_voc.py` arranges Pascal VOC 2012 in layout A. VOC 2012 is now a second,
+  pre-registered dataset in docs/benchmarks.md (flag rates only; it has no ground truth).
 - S004 (unreadable file) is listed with the checks that ran. It is emitted while files are
   loaded, so it was missing from that list before.
 - Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a

@@ -1064,3 +1064,135 @@ samples).
 
 Limits stated in advance: VOC has no ground truth for annotation errors, so a flag rate is not a
 false-alarm rate; this is one run on one machine.
+
+## Second dataset: Pascal VOC 2012 results
+
+Compared with the pre-registered expectations above (commit `7d207cb`, not edited since). seglint
+commit `7d207cb`, defaults (`balanced`, k = 3.5, `--budget 30`), classes 0..20, ignore index 255,
+8 workers. The command is the one given in the pre-registration. No crash, and no check flagged
+more than 50% of the samples, so no stop condition was reached. No threshold was changed because of
+VOC.
+
+**Honesty notes.** VOC has no ground truth for annotation errors, so every rate below is a **flag
+rate, not a false-alarm rate**: a flagged mask may be a real annotation problem, an intentional
+property of VOC (such as the void band), or a false alarm, and this run cannot tell which. It is
+one run on one machine.
+
+### Expected vs actual
+
+"samples" = share of the 2913 samples with at least one finding of the check (both samples of a
+pair count).
+
+| Check | Expected | Actual | Held |
+|---|---|---|---|
+| S001-S008 | 0 each (S007 0-5) | 0 each | yes |
+| T001 empty | 0 (0-3) | 0 | yes |
+| T005 near-empty | 0-10, WARNING 0-2 | 3 INFO, 0 WARNING | yes |
+| T006 full image | 0-15, mostly INFO | 8 (7 INFO, 1 WARNING) | yes |
+| T002 rare / missing class | 0 | 0 | yes |
+| T004 class mix drift | 0 | 0 | yes |
+| G001 fragments | 1-5% | 4.4% (129, all WARNING) | yes |
+| G002 specks | 3-12%; WARNING 0.5-3% | 31.9% (930); WARNING 31.7% (923) | no |
+| G003 small holes | 4-15%; WARNING 40-70% of them | 18.5% (539); WARNING 485 of 539 (90%) | partly; partly |
+| R001 area | 0.5-3% | 1.0% (29, INFO) | yes |
+| R002 position | 1-5% | 3.5% (101, INFO) | yes |
+| R003 shape | 1-5% | 3.2% (93: 11 WARNING, 82 INFO) | yes |
+| R004 object count | 10-25% | 2.7% (79: 9 WARNING, 70 INFO); no majority notice | no |
+| R001-R004 fallback | no class falls back | none; the smallest class has 120 samples | yes |
+| L001 byte-identical | 0 (0-2) | 0 | yes |
+| L002 near-duplicates | 0-20 pairs | 0 | yes |
+| L003 across train/val | 0-10 pairs | 0 | yes |
+| L004 masks disagree | 0-5 | 0 | yes |
+| Samples with any finding | 25-45% | **46.0%** (1339 of 2913) | partly |
+| Most severe WARNING or ERROR | 5-15% | **40.4%** (1176) | no |
+
+The five "different from ISIC" statements: R004 flags more than on ISIC (79 samples against 9;
+held in direction, far below the expected size), G001 and G002 fire on VOC and not on ISIC (held),
+R002 flags fewer (3.5% against 5.6%, held), G003 findings are WARNING more often (90% against 30%,
+held), L002 finds fewer pairs (0 against 40 samples in pairs on ISIC, held).
+
+### Flag rates next to ISIC
+
+Samples flagged per check and severity (ISIC: same commit and defaults, `--binary`, 2594 samples).
+
+| Check | VOC WARNING | VOC INFO | ISIC WARNING | ISIC INFO |
+|---|---|---|---|---|
+| G001 | 129 (4.4%) | 0 | 0 | 0 |
+| G002 | 923 (31.7%) | 8 (0.3%) | 0 | 0 |
+| G003 | 485 (16.6%) | 72 (2.5%) | 95 (3.7%) | 224 (8.6%) |
+| L002 | 0 | 0 | 34 (1.3%) | 51 (2.0%) |
+| L004 | 0 | 0 | 0 | 20 (0.8%) |
+| R001 | 0 | 29 (1.0%) | 0 | 3 (0.1%) |
+| R002 | 0 | 101 (3.5%) | 7 (0.3%) | 139 (5.4%) |
+| R003 | 11 (0.4%) | 82 (2.8%) | 2 (0.1%) | 37 (1.4%) |
+| R004 | 9 (0.3%) | 70 (2.4%) | 1 (0.0%) | 8 (0.3%) |
+| T005 | 0 | 3 (0.1%) | 0 | 0 |
+| T006 | 1 (0.0%) | 7 (0.2%) | 0 | 9 (0.3%) |
+| **samples by most severe finding** | **40.4%** | **5.6%** | **5.0%** | **16.2%** |
+| **any finding** | | **46.0%** | | **21.2%** |
+
+A sample can appear in several check rows (G003 includes 18 samples with both a WARNING and an INFO
+class). No ERROR on either dataset.
+
+### Where the expectations failed: possible reasons (not verified / doğrulanmadı)
+
+- **G002 (31.9%, WARNING 31.7%).** The specks are tiny: median 1 px, p90 5 px, a median of 8 per
+  finding (up to 440), spread over every class (person 156, potted plant 88, bicycle 85, cat 71 ...).
+  The eight highest-scoring examples (contact sheet) show thin structures (spokes, masts and
+  rigging, fur edges) whose class pixels the void band cuts into islands of a few pixels. Possible
+  reason: VOC's void band leaves stray class pixels along fine outlines in a large share of the
+  masks. Not verified beyond those eight; whether such pixels count as annotation noise is a
+  question about VOC's labelling convention, not something this run measures. Because 3 specks
+  in a class already reach WARNING, G002 alone makes most of the WARNING rate (40.4%).
+- **G003 WARNING share (90%).** VOC objects are smaller (median class area 11% of the image), so a few
+  holes reach the 0.2% share; the holes are larger than on ISIC (p90 23-38 px against 7-10 px, see
+  bench_out small-mask diagnosis). Possibly void islands inside objects (bicycle 100 findings,
+  potted plant 78, person 62, chair 60). Not verified.
+- **R004 (2.7% instead of 10-25%).** My assumption about the scale was wrong, and this part is
+  measured: the per-class normal ranges of the object count are wide (all classes 1-14.8
+  components; bird up to 8.7, bottle up to 5.7, person and chair up to 73, sheep up to 68), so 3 or
+  4 components are not extreme. The scale came from the data, not from the 0.2 floor I expected.
+- **Total (46.0%) and WARNING (40.4%).** Mostly G002 (see above); G003 adds to it.
+
+### seglint calibrate next to the defaults
+
+`seglint calibrate` (same settings) proposed the same value as the default for every threshold;
+what it adds is the frozen reference statistics of VOC. Global (all-class) values:
+
+| Threshold / measure | Default | calibrate on VOC |
+|---|---|---|
+| relative_k (balanced) | 3.5 | 3.5 |
+| near_empty_info_frac / near_empty_warn_frac | 0.001 / 0.0001 | 0.001 / 0.0001 |
+| full_mask_info_frac / full_mask_warn_frac | 0.95 / 0.99 | 0.95 / 0.99 |
+| speckle_max_area_frac / speckle_warn_count | 0.0001 / 3 | 0.0001 / (not written: default 3) |
+| small_hole_max_area_frac / small_hole_warn_area_frac | 0.0005 / 0.002 | 0.0005 / 0.002 |
+| max_components_per_class | 10 | 10 |
+| majority_warn_fraction | 0.2 | 0.2 |
+| area fraction: median, normal range | computed per run | 0.113, 0.0005-0.972 |
+| centroid x / y: median, normal range | computed per run | 0.500, 0.059-0.941 / 0.544, 0.084-1.0 |
+| solidity: median, normal range | computed per run | 0.775, 0.140-1.0 |
+| elongation: median, normal range | computed per run | 1.90, 0.42-8.64 |
+| object count: median, normal range | computed per run | 1, 1-14.8 |
+| small-hole share / speck count: normal upper end | computed per run | 0.042 / 22.6 |
+
+The `--explain-config` output (bench_out, not in the repository) lists every value with source
+"default" except `classes` ("cli").
+
+### Runtime: VOC next to ISIC
+
+Same machine and commit (`7d207cb`), `scripts/time_report.py`, 3 runs, median (range), 8 workers,
+report with `--budget 30`. One machine, one setup; no general speed claim.
+
+| stage (s) | Pascal VOC 2012 (2913 samples, ~500x375 JPEG) | ISIC 2018 Task 1 (2594 samples, up to ~4500x6700 JPEG) |
+|---|---:|---:|
+| discovery | 0.31 (0.26-0.36) | 0.57 (0.55-0.71) |
+| pass 1 | 13.22 (11.98-13.97) | 177.61 (176.36-188.29) |
+| pass 2 | 0.70 (0.66-0.73) | 0.66 (0.62-0.98) |
+| total scan | 14.69 (13.34-15.35) | 179.07 (177.91-190.25) |
+| report writing | 3.93 (3.77-4.02) | 45.98 (45.17-66.96) |
+
+The ISIC numbers agree with the earlier ISIC measurement in "Runtime" (184.67 s scan, 45.35 s
+report; same `src/`, the commits differ only in scripts and docs).
+
+Contact sheets of the 8 highest-scoring findings per check were looked at locally; they contain
+VOC images and are not in this repository.

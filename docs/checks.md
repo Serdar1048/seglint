@@ -1234,6 +1234,14 @@ highest. Synthetic accuracy is in the per-check sections above.
 | R004 object count | on | uncertain | **measured** | top check of `specks_light` (17/30) and `fragment_light` (25/30); INFO only for 4-6 objects |
 | L001-L004 | on | L001-L003 not ranked; L004 uncertain | not measured here | turned off in this benchmark (copies of the same image); see the leakage sections |
 
+**Pascal VOC 2012 note (flag rates only, no ground truth; one run; see `docs/benchmarks.md`,
+"Second dataset: Pascal VOC 2012").** On the 2913 VOC segmentation masks (multi-class, void 255)
+the defaults flagged 46.0% of the samples (ISIC: 21.2%). Per check: S and T001/T002/T004 0; T005 3;
+T006 8; G001 4.4%; **G002 31.9%** (specks of median 1 px along thin structures cut by the void band;
+far above the pre-registered 3-12%); G003 18.5% (90% of them WARNING); R001 1.0%; R002 3.5%; R003
+3.2%; R004 2.7%; L001-L004 0. These rates say nothing about how many of the flags are correct. The
+evidence status above is unchanged and stays provisional.
+
 # Known limitations (per check)
 
 Read every finding as *suspicious*. **ISIC rates in this catalog are flag rates** (share of masks
