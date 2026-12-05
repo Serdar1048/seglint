@@ -344,7 +344,8 @@ def check(
         ),
     ] = False,
 ) -> None:
-    """Lint a segmentation dataset. Exit 1 if issues reach --fail-on, 2 on usage/IO errors."""
+    """Check the masks of a dataset and list suspicious samples. Exit 1 if a finding reaches
+    --fail-on, 2 on a usage or input error."""
     try:
         Severity.parse(fail_on)  # fail fast on a bad value, before any scan
     except ValueError as e:
@@ -435,7 +436,7 @@ REPORT_HINT_BYTES = 10_000_000  # a larger report gets a one-line hint
 
 
 def size_hint(n_bytes: int) -> str:
-    return f"hint: report is {n_bytes / 1e6:.1f} MB; use --max-examples or --budget to shrink it"
+    return f"hint: report is {n_bytes / 1e6:.1f} MB; use --max-examples N to shrink it"
 
 
 def timing_line(timing: dict) -> str:

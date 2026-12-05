@@ -54,11 +54,11 @@ def test_large_report_prints_one_hint_unless_quiet(demo_root, tmp_path, monkeypa
     monkeypatch.setattr(cli, "REPORT_HINT_BYTES", 1000)
     r = runner.invoke(app, ["check", str(demo_root), "--report", str(tmp_path / "r.html")])
     hints = [x for x in r.output.splitlines() if x.startswith("hint: report is ")]
-    assert len(hints) == 1 and hints[0].endswith("MB; use --max-examples or --budget to shrink it")
+    assert len(hints) == 1 and hints[0].endswith("MB; use --max-examples N to shrink it")
     q = runner.invoke(app, ["check", str(demo_root), "-q", "--report", str(tmp_path / "q.html")])
     assert "hint:" not in q.output
     assert cli.size_hint(12_345_678) == (
-        "hint: report is 12.3 MB; use --max-examples or --budget to shrink it"
+        "hint: report is 12.3 MB; use --max-examples N to shrink it"
     )
     monkeypatch.undo()
     r = runner.invoke(app, ["check", str(demo_root), "--report", str(tmp_path / "s.html")])
