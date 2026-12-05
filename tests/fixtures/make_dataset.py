@@ -1,4 +1,4 @@
-"""Synthetic dataset generator with exact ground truth (spec 8.1).
+"""Synthetic dataset generator with exact ground truth.
 
 Layout A (`root/{train,val,test}/{images,masks}`), 3 classes (0 background, 1, 2).
 Structural problems (S001-S008) are injected into known samples; every other sample is clean.

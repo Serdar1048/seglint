@@ -7,7 +7,7 @@ file-level facts, so their score is always 1.0.
 Accuracy numbers for the S checks below come from `tests/test_structural.py` on the synthetic set
 built by `tests/fixtures/make_dataset.py` (seed 0): 62 clean samples and 24 injected ones, 86 in
 total. Per check: recall 100% and 0 false alarms (no S issue on clean samples, no other check id
-on injected ones). The T and G checks (phase 2) are documented in the second part of this file.
+on injected ones). The T and G checks are documented in the second part of this file.
 These are results on synthetic data; real datasets can behave differently.
 
 ## Structural (S), scope: sample
@@ -86,7 +86,7 @@ None of the S checks has a numeric threshold; all are exact comparisons, so noth
 
 ---
 
-# Phase 2: statistical (T) and geometric (G) checks
+# Statistical (T) and geometric (G) checks
 
 All numbers in this part were measured; where a threshold was chosen, the measurement it came
 from is given next to it. "Synthetic" = `tests/fixtures/make_stat_geo.py` (smooth blobs, exact
@@ -110,7 +110,7 @@ per non-background class, 8-connected components with area, bbox, perimeter and 
   area, so it does not depend on the scale; the absolute floor of 4 px in G002 is in grid pixels.
   Consequence: components smaller than the downscale stride can vanish, and nearest-neighbour
   sampling can also split a connected mask into fragments (an artifact); G002/G003 therefore
-  confirm their candidates at true resolution (see "Pre-tour revision" below, which supersedes
+  confirm their candidates at true resolution (see "First real-data revision" below, which supersedes
   the ISIC numbers of G002/G003 in this part that were measured on the grid only).
   `--analysis-max-side 0` disables it. Perimeter ratios are resolution dependent, so G005
   compares masks on comparable grids.
@@ -203,7 +203,7 @@ than the stride can be dropped; specks defined relative to the image area are al
 - Threshold: `max_components_per_class = 10`. Measured: ISIC non-speckle components per mask:
   p99.9 3.4, max 5, so any cap from 5 to 10 flags 0 ISIC masks (cap 3: 0.12%, 2: 0.35%, 1:
   1.5%); synthetic clean masks have at most 2 components per class, injected ones 11-16. The
-  range 5..10 is flat on both sets; 10 (the spec default) was kept.
+  range 5..10 is flat on both sets; 10 (the initial default) was kept.
 - False-positive risk: datasets of many small instances of a class (cells, crowds). Raise it per
   class.
 - Measured: synthetic recall 60/60, 0/1200 clean false alarms; ISIC 0 flagged; injection (12
@@ -215,15 +215,15 @@ than the stride can be dropped; specks defined relative to the image area are al
 > "What changed in G001-G005" below. The measurements in this section were taken before that tier.
 
 - Catches: components with area <= `max(4, speckle_max_area_frac * grid area)` (grid pixels).
-- Threshold: `speckle_max_area_frac = 1e-4` (spec default). Measured ISIC flag rate by value: 0
+- Threshold: `speckle_max_area_frac = 1e-4` (initial default). Measured ISIC flag rate by value: 0
   (only the 4 px floor) 15.3%, 1e-5 15.7%, 3e-5 16.2%, 1e-4 16.4%, 3e-4 16.5%, 1e-3 16.5%. The
   rate is flat over two orders of magnitude (the specks are tiny), so the value is not
   critical; 1e-4 kept. Synthetic: clean masks have 0 specks, injected ones 3-6 specks of 1-4 px.
 - False-positive risk: tiny legitimate objects; if the only component of a class is tiny it is
   still reported. The ~16% ISIC rate measured here was a downscaling artifact (SUPERSEDED): at
-  true resolution G002 flags 0 of 2594 ISIC masks (pre-tour revision, commit `4194a43`; ISIC
+  true resolution G002 flags 0 of 2594 ISIC masks (first real-data revision, commit `4194a43`; ISIC
   summary table below) and 0 of 300 on the ISIC development set (commit `fdd3cce`).
-- Measured (grid only, SUPERSEDED: see "Pre-tour revision"; current ISIC value 0 of 2594 at true
+- Measured (grid only, SUPERSEDED: see "First real-data revision"; current ISIC value 0 of 2594 at true
   resolution, commit `4194a43`): synthetic recall 80/80, 0/1200 clean false alarms; ISIC 16.4%
   flagged (all downscale artifacts); injection
   (5 specks of 3e-5 of the area) 100/100; 2x2 px specks at true size: 80/100 with the 1024 px
@@ -260,7 +260,7 @@ than the stride can be dropped; specks defined relative to the image area are al
 > `--select G004` (exact id). Profile checks never enter the `--budget` ranking.
 
 - Catches: a non-speckle component whose bounding box touches the image edge; score = share of the
-  outline cut by the edge (revised, see the pre-tour section; was share of foreground).
+  outline cut by the edge (revised, see the first real-data revision; was share of foreground).
 - Threshold: none (any contact counts), so nothing to tune; the measurement is the ISIC rate.
 - False-positive risk: high where objects are routinely cropped (ISIC: 8.8% of masks) or fill the
   frame; it says "possibly cropped", not "wrong".
@@ -276,9 +276,9 @@ than the stride can be dropped; specks defined relative to the image area are al
 - Catches: components (speckles excluded) whose `perimeter / sqrt(area)` (perimeter from
   `cv2.arcLength`) has a robust z-score (median/MAD, per class, over the whole dataset) above
   `jagged_mad_z`. One finding per sample and class; only the largest component per class is
-  judged (revised, see the pre-tour section). Skipped for classes with fewer than 20 components. It is dataset scope (not per sample as in the spec table) because
+  judged (revised, see the first real-data revision). Skipped for classes with fewer than 20 components. It is dataset scope (not per sample as first planned) because
   the reference is the dataset median; it still reads records only.
-- Threshold: `jagged_mad_z = 10` (spec default was 3.5). Measured ISIC flagged share by value:
+- Threshold: `jagged_mad_z = 10` (initial default was 3.5). Measured ISIC flagged share by value:
   3.5: 9.6%, 5: 5.3%, 7: 2.7%, 10: 1.0% (25 masks), 15: 0.2%; the ratio distribution there is
   wide and right-skewed (median 4.5, p95 9.6, p99 13.7, max 45), so 3.5 would put every tenth
   mask on the list. Injection recall (per-pixel noise of +-a * short side on the object
@@ -299,7 +299,7 @@ than the stride can be dropped; specks defined relative to the image area are al
   analysis grid only if they exceed it).
 - Measured: synthetic recall 80/80, 0/1200 clean false alarms.
 
-## Pre-tour revision (PROVISIONAL, measured on ISIC 2018 Task 1, 2594 masks)
+## First real-data revision (PROVISIONAL, measured on ISIC 2018 Task 1, 2594 masks)
 
 Everything here is a first revision after looking at real data; the tier values are provisional
 and not validated on a second dataset. "Flag rate" = share of masks with at least one finding.
@@ -553,7 +553,7 @@ vs 10.3 s, but other work was running on the machine and the code changed betwee
 that run was discarded and the table is from the repeat. Real-data reference: ISIC, 2594 pairs,
 8 workers, all checks, 162.5 s (large JPEGs dominate: decoding and hashing the files).
 
-# Phase 3: leakage and duplicates (L), COCO input
+# Leakage and duplicates (L), COCO input
 
 Same conventions as above: everything is *suspicious*, never a verdict; "flag rate" is the share
 of samples with at least one finding; numbers were measured (ISIC = ISIC 2018 Task 1, 2594 images,
@@ -617,7 +617,7 @@ aggregate counts only, see `docs/benchmarks.md`; "synthetic" = `tests/fixtures/m
 
   | threshold | old | new |
   |---|---|---|
-  | `near_dup_hamming` (pHash, unmodified orientation) | 4 (spec default, pHash only) | 6 |
+  | `near_dup_hamming` (pHash, unmodified orientation) | 4 (initial default, pHash only) | 6 |
   | `near_dup_dhash_hamming` (same orientation) | not existing | 8 |
   | `near_dup_dihedral_hamming` (mirrored/rotated match) | not existing | 4 |
   | `near_dup_dihedral_dhash_hamming` (mirrored/rotated match) | not existing | 4 |
@@ -907,8 +907,8 @@ nothing). T001 (empty mask) is reused as is; T005 only fires for a non-zero shar
 
 Method for every measure: the same measure over the dataset, per class, as median and scaled MAD
 (1.4826 x MAD). Elongation and object count are log-transformed first (they are right-skewed
-and multiplicative). Area fraction is **logit**-transformed since v0.1.1, log(p / (1 - p)) with p
-clipped to [1e-4, 1 - 1e-4] (`relative.LOGIT_EPS`). Before v0.1.1 it was log-transformed. Logit
+and multiplicative). Area fraction is **logit**-transformed since the first post-hoc change, log(p / (1 - p)) with p
+clipped to [1e-4, 1 - 1e-4] (`relative.LOGIT_EPS`). Before the first post-hoc change it was log-transformed. Logit
 keeps the normal range inside 0-100% and uses the same scale floor as the log measures (0.2). The normal range is `median +- k * scale` in the transformed
 space, mapped back to the measure's unit; a finding is a value outside it on the measure's
 "extreme" side. Reusable code: `seglint/relative.py` (see "Statistics API" below).
@@ -958,10 +958,10 @@ G004 6.0%, G005 0.7% (both measured while they were still on by default; G004 is
 dataset-profile fact and G005 is experimental, both off by default), G001/G002/T001/T005/T006 0%.
 
 ### R001 - area fraction extreme for this dataset (INFO / WARNING)
-- Measures: class area / image area, logit scale since v0.1.1 (log before), both tails. Why it
+- Measures: class area / image area, logit scale since the first post-hoc change (log before), both tails. Why it
   matters: an unusually tiny or huge mask for this dataset often means a truncated annotation, a
   wrong class or a wrong crop.
-- **v0.1.1 (post hoc, after the pre-registered final benchmark):** the scale changed from log to
+- **First post-hoc change (after the pre-registered final benchmark):** the scale changed from log to
   logit, as measured in the review below. The upper limit of the normal range can no longer pass
   100%, so the high side can fire. A side effect was measured on synthetic data: when about half the masks of a
   dataset (almost) fill the image, the near-full masks spread out on the logit scale and widen the
@@ -973,13 +973,13 @@ dataset-profile fact and G005 is experimental, both off by default), G001/G002/T
   a dataset this broad has no extreme area in the relative sense; the absolute T005/T006 cover
   the absurd ends. R001 is meant for datasets with a narrow area distribution.
 - Measured: synthetic recall 6/6 (3 tiny, 3 huge), 0/140 clean flagged, both seeds.
-- **Review that led to the v0.1.1 change (log vs logit scale; measured while the scale was still
+- **Review that led to the first post-hoc change (log vs logit scale; measured while the scale was still
   log).** The area fraction lives in [0, 1] but was judged on a log scale, whose upper limit exp(median + k*scale) is unbounded: with a
   wide spread it passes 100% and the high side can never fire. Not an arithmetic error, but a scale
   that ignores the upper bound. Logit, log(p / (1 - p)), respects both bounds. Same k = 3.5, same
   scale floor 0.2, per-class statistics:
 
-  | Data | log (before v0.1.1): range, low/high flags | logit (since v0.1.1): range, low/high flags |
+  | Data | log (before the first post-hoc change): range, low/high flags | logit (since the first post-hoc change): range, low/high flags |
   |---|---|---|
   | ISIC dev, class 1 (n 300; p1 0.7%, median 13.0%, p99 76.8%) | 0.14%-100% (unclipped 1253%), 0/0 | 0.06%-97.4%, 0/0 |
   | Pet, class 1 pet (n 7367; median 27.5%, max 94.7%) | 3.2%-100% (unclipped 236%), 41/0 | 1.8%-88.7%, 11/8 |
@@ -988,7 +988,7 @@ dataset-profile fact and G005 is experimental, both off by default), G001/G002/T
   ISIC: R001 is not discriminative on either scale. Lesion size varies too much (0.7%-88% of the
   image), so no area is extreme relative to this dataset. Pet: logit makes the high side reachable
   (0 → 8 on class 1) but flags fewer masks in total (41 → 19 on class 1). At the time the scale was
-  left as it was (log) until a decision was made; v0.1.1 then switched R001 to logit (commit
+  left as it was (log) until a decision was made; the first post-hoc change then switched R001 to logit (commit
   `fca47ec`). The probe script is not part of the repository.
 
 ### R002 - centroid position extreme for this dataset (INFO / WARNING)
@@ -1120,25 +1120,25 @@ Delete the `[calibrated.stats.*]` tables to go back to judging a dataset against
 clears the per-check `relative_k_*` overrides (one flag moves every relative check); on
 `calibrate` it chooses the k written to the file. It has no effect on absolute checks.
 
-**`--budget N`** (revised in v0.1.1, post hoc): **every sample with an absolute finding + the N
+**`--budget N`** (revised after the final benchmark): **every sample with an absolute finding + the N
 most suspicious uncertain samples.** Absolute findings are never cut by the budget; N only
 limits the second list. The output says so, for example "40 samples with absolute findings + the
 30 most suspicious uncertain samples", and counts the absolute findings by kind (for
 example "12 empty mask (T001), 3 mask fills the image (T006)"). The report shows the same counts
 at the top.
-- **Absolute checks** (`review.ABSOLUTE_IDS`, since v0.1.1b; T005/T006 split in v0.1.1c):
+- **Absolute checks** (`review.ABSOLUTE_IDS`, since the second post-hoc change; T005/T006 split in the third post-hoc change):
   - S001-S008 and T001 (empty): objective, definite defects that are not open to interpretation.
   - T005 / T006 count only with their WARNING tier: below 0.01% / from 99% of the image. That tier
     is a near-certain defect.
   - Their INFO tier (below 0.1% / from 95%) is uncertain and limited by the budget, like the
     relative checks.
-- **Uncertain, limited by the budget** (v0.1.1b, post hoc): G001 (fragment cap) and the fixed
+- **Uncertain, limited by the budget** (second post-hoc change): G001 (fragment cap) and the fixed
   WARNING floors of G002 (speckles) and G003 (small holes). Their thresholds are fixed but
   heuristic:
-  - G001: more than 10 parts is the spec's default cap.
+  - G001: more than 10 parts is the initial default cap.
   - G003: the 0.2% hole-share floor was chosen on ISIC, where about 12% of the masks get G003.
   - Severity and exit code are unchanged; only the budget group differs.
-  - In v0.1.1 they counted as absolute: the ISIC budget list grew from 30 to 69 rows and its
+  - In the first post-hoc change they counted as absolute: the ISIC budget list grew from 30 to 69 rows and its
     precision fell from 73% to 43%.
 - **Not absolute here:** T002 and T004 report per split (pseudo ids), so they are never sample
   rows. L004 is dataset hygiene and is ranked with the rest.
@@ -1178,7 +1178,7 @@ JSON additions: `dataset_normal` (k, k source, sensitivity, budget, reference, p
 class: n, median, scaled MAD, normal range, percentiles), `config.provenance`, `budget`; absolute
 findings of T005, T006, G001-G003 carry `threshold` (and `warn_threshold`).
 
-# Majority notice (v0.1.1, post hoc)
+# Majority notice (added after the final benchmark)
 
 When one relative check flags more than `thresholds.majority_warn_fraction` (default 0.20, fixed
 before measuring) of the samples with usable masks, seglint prints a warning, adds it to the JSON
@@ -1217,7 +1217,7 @@ benchmark: results"; seglint `ba5a682`, ISIC realistic layout: 30 perturbed amon
 class as a binary mask). "Top check" = the check whose finding ranked a caught perturbed mask
 highest. Synthetic accuracy is in the per-check sections above.
 
-| Check | Default | Budget class (v0.1.1b) | Evidence status | Basis |
+| Check | Default | Budget class (after the second post-hoc change) | Evidence status | Basis |
 |---|---|---|---|---|
 | S001-S008 | on | absolute | synthetic only | not perturbed in this benchmark |
 | T001 empty | on | absolute | **measured, strong** | `empty`: 30/30 WARNING on ISIC and on Pet, AUROC 0.97 / 0.99 |

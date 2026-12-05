@@ -56,7 +56,7 @@ def test_threshold_is_configurable():
 def _mostly_full(root, n_full=45, n_normal=15):
     """A synthetic dataset where 75% of the masks (almost) fill the image: a majority defect.
 
-    With the logit scale of R001 (v0.1.1) an exact 50/50 mix flags nothing (the near-full masks
+    With the logit scale of R001 an exact 50/50 mix flags nothing (the near-full masks
     spread out on that scale and widen the normal range); at 75% the untouched minority becomes
     extreme and R001 passes the 20% notice threshold (measured: 16 of 60)."""
     img, msk = root / "images", root / "masks"

@@ -44,9 +44,9 @@ RELATIVE_IDS = {"R000", "R001", "R002", "R003", "R004", "G005"}
 # errors (S001-S008), an empty mask (T001), a near-empty mask (T005), a mask filling the image
 # (T006). A sample with such a finding is never cut by `--budget`.
 # Everything else is "uncertain" and limited by the budget, including checks with a fixed but
-# heuristic threshold (v0.1.1b): G001 (more than 10 parts: spec default cap), the fixed WARNING
-# floors of G002 (3 specks) and G003 (0.2% hole share; chosen on ISIC, where ~12% of masks get
-# G003). Their severity and the exit code are unchanged; only the budget group differs.
+# heuristic threshold (changed after the final benchmark): G001 (more than 10 parts), the fixed
+# WARNING floors of G002 (3 specks) and G003 (0.2% hole share; chosen on ISIC, where ~12% of masks
+# get G003). Their severity and the exit code are unchanged; only the budget group differs.
 # T002/T004 report per split (pseudo ids), so they never appear as sample rows. L004 (duplicate
 # pair, dataset hygiene) is ranked with the uncertain rest.
 ABSOLUTE_IDS = {"S001", "S002", "S003", "S004", "S005", "S006", "S007", "S008",
@@ -63,8 +63,9 @@ def is_relative(issue: Issue) -> bool:
     return issue.check_id in RELATIVE_IDS or issue.data.get("tier") == "relative"
 
 
-# T005/T006 (v0.1.1c): only their WARNING tier (below 0.01% / from 99% of the image) is a
-# near-certain defect and absolute; their INFO tier (below 0.1% / from 95%) is uncertain.
+# T005/T006 (changed after the final benchmark): only their WARNING tier (below 0.01% / from 99%
+# of the image) is a near-certain defect and absolute; their INFO tier (below 0.1% / from 95%)
+# is uncertain.
 WARNING_ONLY_ABSOLUTE = {"T005", "T006"}
 
 

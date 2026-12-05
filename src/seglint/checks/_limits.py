@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SPECKLE_MIN_AREA = 4  # px floor of the G002 limit (spec 5.3)
+SPECKLE_MIN_AREA = 4  # px floor of the G002 limit
 
 
 def speckle_limit(cfg, cls: int, area: float) -> float:

@@ -11,7 +11,7 @@ from .fixtures.make_stat_geo import TG_CLASSES, TG_INJECTIONS, make_stat_geo_dat
 
 CHECKS = ["T001", "T002", "T003", "T004", "G001", "G002", "G003", "G004", "G005"]
 SEEDS = (0, 1)
-MIN_RECALL = 0.9  # spec acceptance for phase 2
+MIN_RECALL = 0.9  # acceptance floor for the T and G checks
 MAX_CLEAN_FALSE_ALARM = 0.01  # share of clean samples a check may flag (measured: 0, see docs)
 
 

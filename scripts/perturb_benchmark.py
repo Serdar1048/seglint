@@ -950,10 +950,10 @@ def analyze_final(args: argparse.Namespace) -> None:
                 top[sc[s][2]] = top.get(sc[s][2], 0) + 1
         bud = data.get("budget") or {}
         rows = bud.get("rows", [])
-        absolute_rows = bud.get("absolute_rows", [])  # v0.1.1: never cut by the budget
+        absolute_rows = bud.get("absolute_rows", [])  # never cut by the budget
         pos_set = set(pos_ids)
-        # P@30: share of perturbed samples among the budget-limited rows (before v0.1.1 these were
-        # the whole list; since v0.1.1 they are the uncertain part only)
+        # P@30: share of perturbed samples among the budget-limited rows (the whole list before the
+        # post-hoc budget change; since then the uncertain part only)
         prec30 = sum(r["sample_id"] in pos_set for r in rows) / len(rows) if rows else None
         listed = {r["sample_id"] for r in rows} | {r["sample_id"] for r in absolute_rows}
         r001 = {i["sample_id"] for i in data["issues"] if i["check_id"] == "R001"}

@@ -1,6 +1,6 @@
 # Related work
 
-Survey done on 2026-12-02 (Phase 0) with GitHub/PyPI/web searches for `seglint`,
+Survey done on 2026-12-02 with GitHub/PyPI/web searches for `seglint`,
 `segmentation dataset validator` and `mask checker`. Only claims that could be checked
 against the tools' own documentation are listed; anything unverified is marked as such.
 

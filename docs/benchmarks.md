@@ -63,7 +63,7 @@ decide yourself. Real masks often have unusual but intentional properties.
 
 Results are in `docs/checks.md` (aggregate counts only; no claims about specific images).
 
-## Blind test (kör test) on ISIC 2018 Task 1
+## Blind test on ISIC 2018 Task 1
 
 > **Scope note.** Errors that are only visible by comparing the mask with its image (a shifted or dilated mask, a coarse polygon, a wrong mask; the planned check M001) are **out of scope for v0.1 by design**: seglint judges masks without the image. This section measures how it does on them anyway; the numbers below are unchanged and were taken with an earlier version.
 
@@ -671,7 +671,9 @@ Untouched Pet originals (n = 270): WARNING+ 0%-1%, any finding 3%-9%.
   ±0.10).
 - **Paired layout.** The secondary layout (50%) is not representative of real datasets; see above.
 
-## Post-hoc changes (v0.1.1): NOT part of the pre-registered test
+## Post-hoc changes after the final benchmark (post-hoc 1): NOT part of the pre-registered test
+
+**Names used in this part.** "v0.1" is the pre-registered code (`ba5a682`). "post-hoc 1", "post-hoc 2" and "post-hoc 3" are the three rounds of post-hoc changes described below, made in that order after the final benchmark (code `fca47ec`, `22a534f` and `9f3c638`). The first public release, 0.1.0, includes all three.
 
 > **Label: outside the pre-registered test.** The three changes below were made **after** the
 > pre-registered final benchmark, in response to its results. The pre-registration and the results
@@ -701,7 +703,7 @@ analysis code reproduces the published v0.1 numbers exactly.
 
 #### 1. Budget: are the perturbed masks in the `--budget 30` output? (ISIC and Pet, realistic)
 
-| Data | Kind | In the list, v0.1 (30 rows) | In the list, v0.1.1 (absolute + 30) | List size v0.1.1 | Precision of the whole list v0.1 -> v0.1.1 |
+| Data | Kind | In the list, v0.1 (30 rows) | In the list, post-hoc 1 (absolute + 30) | List size post-hoc 1 | Precision of the whole list v0.1 -> post-hoc 1 |
 |---|---|---|---|---|---|
 | ISIC | empty | 73% | 100% | 69 | 73% -> 43% |
 | ISIC | full | 63% | 100% | 69 | 63% -> 43% |
@@ -720,7 +722,7 @@ analysis code reproduces the published v0.1 numbers exactly.
 
 #### 2. R001-affected kinds (logit scale), realistic
 
-| Data | Kind | AUROC v0.1 | AUROC v0.1.1 | R001 on perturbed v0.1 -> v0.1.1 | R001 on originals v0.1 -> v0.1.1 |
+| Data | Kind | AUROC v0.1 | AUROC post-hoc 1 | R001 on perturbed v0.1 -> post-hoc 1 | R001 on originals v0.1 -> post-hoc 1 |
 |---|---|---|---|---|---|
 | ISIC | relocate_light | 0.56 [0.47, 0.65] | 0.56 [0.47, 0.65] | 0% -> 0% | 0% -> 0% |
 | ISIC | relocate_medium | 0.77 [0.68, 0.86] | 0.77 [0.68, 0.86] | 0% -> 0% | 0% -> 0% |
@@ -740,7 +742,7 @@ analysis code reproduces the published v0.1 numbers exactly.
 | Pet | erode_heavy_50 | n/a | n/a | - -> - | 1% -> 1% |
 | Pet | relocate_far | 0.98 [0.96, 0.99] | 0.98 [0.96, 0.99] | 75% -> 75% | 1% -> 1% |
 
-#### 3. Majority notice in the runs (v0.1.1)
+#### 3. Majority notice in the runs (post-hoc 1)
 
 - ISIC realistic: no notice in any run
 - ISIC paired: `relocate_heavy`: R002 25%; `fragment_medium`: R004 44%; `relocate_far`: R002 28%
@@ -748,7 +750,7 @@ analysis code reproduces the published v0.1 numbers exactly.
 
 #### 4. Untouched originals: WARNING+ and any finding (range over runs)
 
-| Data | WARNING+ v0.1 | WARNING+ v0.1.1 | Any v0.1 | Any v0.1.1 |
+| Data | WARNING+ v0.1 | WARNING+ post-hoc 1 | Any v0.1 | Any post-hoc 1 |
 |---|---|---|---|---|
 | ISIC realistic (270) | 3%-4% | 3%-4% | 10%-20% | 10%-20% |
 | Pet realistic (270) | 0%-1% | 0%-1% | 3%-9% | 3%-9% |
@@ -756,7 +758,7 @@ analysis code reproduces the published v0.1 numbers exactly.
 
 #### 5. Every kind: did anything else change? (AUROC, ISIC realistic / Pet realistic / ISIC paired)
 
-| Kind | ISIC realistic v0.1 -> v0.1.1 | Pet realistic v0.1 -> v0.1.1 | ISIC paired v0.1 -> v0.1.1 |
+| Kind | ISIC realistic v0.1 -> post-hoc 1 | Pet realistic v0.1 -> post-hoc 1 | ISIC paired v0.1 -> post-hoc 1 |
 |---|---|---|---|
 | shift_light | unchanged | - | unchanged |
 | shift_medium | unchanged | - | unchanged |
@@ -823,10 +825,10 @@ analysis code reproduces the published v0.1 numbers exactly.
 - **Everything else:** all other AUROCs are identical or identical at two decimals. Exception:
   paired `relocate_heavy`, where only the lower bound moved by 0.01.
 
-## Post-hoc changes (v0.1.1b): NOT part of the pre-registered test
+## Second round of post-hoc changes (post-hoc 2): NOT part of the pre-registered test
 
-> **Label: outside the pre-registered test.** A second post-hoc change, made after the v0.1.1
-> re-run. The pre-registration, the v0.1 results and the v0.1.1 section above are unchanged.
+> **Label: outside the pre-registered test.** A second post-hoc change, made after the post-hoc 1
+> re-run. The pre-registration, the v0.1 results and the post-hoc 1 section above are unchanged.
 
 **Change** (`22a534f`): G001 and the fixed WARNING floors of G002 and G003 moved from "absolute"
 (never cut by `--budget`) to "uncertain" (limited by the budget, ranked with the relative checks).
@@ -838,22 +840,22 @@ differs.
   and structure errors (S001-S008), an empty mask (T001), a near-empty mask (T005) and a mask
   filling the image (T006).
 - **Uncertain:** the thresholds of G001-G003 are fixed but heuristic.
-  - G001: "more than 10 parts" is the spec's default cap.
+  - G001: "more than 10 parts" is the initial default cap.
   - G003: the 0.2% hole-share floor was chosen on ISIC, where about 12% of the untouched masks
     get G003.
-- **Measured consequence in v0.1.1:** with G001-G003 counted as absolute, the ISIC budget list
+- **Measured consequence in post-hoc 1:** with G001-G003 counted as absolute, the ISIC budget list
   grew from 30 to 69 rows and its precision fell from 73% to 43%.
 
 **Re-run:** ISIC realistic (35 variants), Pet realistic (16), the ISIC development set (300
-samples, seed 9001). Same datasets and seeds. Code `22a534f` for v0.1.1b; for the development
-set the v0.1 (`ba5a682`) and v0.1.1 (`fca47ec`) code was run from temporary checkouts.
-- **Verified unchanged** from v0.1.1 for every variant: AUROC and its interval, caught rates, and
+samples, seed 9001). Same datasets and seeds. Code `22a534f` for post-hoc 2; for the development
+set the v0.1 (`ba5a682`) and post-hoc 1 (`fca47ec`) code was run from temporary checkouts.
+- **Verified unchanged** from post-hoc 1 for every variant: AUROC and its interval, caught rates, and
   the WARNING+ and any-finding rates of the untouched masks.
 - **What changed:** only the composition of the budget list.
 
 #### ISIC realistic (300 samples, 30 perturbed)
 
-| Kind | List length v0.1 / v0.1.1 / v0.1.1b | Absolute rows v0.1.1 / v0.1.1b | Precision of the list v0.1 / v0.1.1 / v0.1.1b | Perturbed masks in the list v0.1 / v0.1.1 / v0.1.1b |
+| Kind | List length v0.1 / post-hoc 1 / post-hoc 2 | Absolute rows post-hoc 1 / post-hoc 2 | Precision of the list v0.1 / post-hoc 1 / post-hoc 2 | Perturbed masks in the list v0.1 / post-hoc 1 / post-hoc 2 |
 |---|---|---|---|---|
 | shift_light | 30 / 40 / 31 | 10 / 1 | 3% / 5% / 3% | 3% / 7% / 3% |
 | shift_medium | 30 / 39 / 31 | 9 / 1 | 3% / 3% / 3% | 3% / 3% / 3% |
@@ -893,7 +895,7 @@ set the v0.1 (`ba5a682`) and v0.1.1 (`fca47ec`) code was run from temporary chec
 
 #### Pet realistic (300 samples, 30 perturbed)
 
-| Kind | List length v0.1 / v0.1.1 / v0.1.1b | Absolute rows v0.1.1 / v0.1.1b | Precision of the list v0.1 / v0.1.1 / v0.1.1b | Perturbed masks in the list v0.1 / v0.1.1 / v0.1.1b |
+| Kind | List length v0.1 / post-hoc 1 / post-hoc 2 | Absolute rows post-hoc 1 / post-hoc 2 | Precision of the list v0.1 / post-hoc 1 / post-hoc 2 | Perturbed masks in the list v0.1 / post-hoc 1 / post-hoc 2 |
 |---|---|---|---|---|
 | holes_light | 30 / 50 / 30 | 20 / 0 | 63% / 54% / 63% | 63% / 90% / 63% |
 | holes_medium | 30 / 57 / 30 | 27 / 0 | 87% / 51% / 87% | 87% / 97% / 87% |
@@ -917,23 +919,23 @@ set the v0.1 (`ba5a682`) and v0.1.1 (`fca47ec`) code was run from temporary chec
 | Version | List length | Absolute rows | Budget rows |
 |---|---|---|---|
 | v0.1 | 30 | 0 | 30 |
-| v0.1.1 | 38 | 8 | 30 |
-| v0.1.1b | 30 | 0 | 30 |
+| post-hoc 1 | 38 | 8 | 30 |
+| post-hoc 2 | 30 | 0 | 30 |
 **Reading (measured):**
 - **Empty and image-filling masks stay fully visible.** 100% on ISIC and Pet. The list shrinks
   from 69 to 61 rows on ISIC (31 absolute + 30), and its precision rises from 43% to 49%.
 - **Other kinds return to v0.1-like lists.** For every other kind the list is back to 30-32 rows
   on ISIC (30-35 on Pet; up to 41 / 50 for heavy dilation, whose T006 hits stay absolute). On the
-  development set the list is 30 rows again, as in v0.1 (v0.1.1: 38).
+  development set the list is 30 rows again, as in v0.1 (post-hoc 1: 38).
 - **Expected consequence:** holes, specks and fragments are limited by the budget again. Their
-  visibility in the list returns from 90-100% (v0.1.1) to the v0.1 values, 73-87% on ISIC, 63-97%
+  visibility in the list returns from 90-100% (post-hoc 1) to the v0.1 values, 73-87% on ISIC, 63-97%
   on Pet. Every such mask is still reported as a WARNING finding; only the 30-row review list cuts
   them.
-- **Accepted cost (v0.1.1, logit):** the logit scale of R001 slightly lowered Pet
+- **Accepted cost (post-hoc 1, logit):** the logit scale of R001 slightly lowered Pet
   `erode_heavy_25` (AUROC 0.81 -> 0.76; the 95% intervals overlap). This is an accepted cost of
   keeping the R001 normal range inside 0-100%.
 
-**v0.1.1c note (post hoc, outside the pre-registered test).** T005/T006 count as absolute only for
+**Third round of post-hoc changes (post-hoc 3, outside the pre-registered test).** T005/T006 count as absolute only for
 their WARNING tier (near-certain: below 0.01% / from 99% of the image); their INFO tier (below
 0.1% / from 95%) moved to the uncertain, budget-limited group (commit `9f3c638`). Measured on
 the same data:
@@ -943,8 +945,8 @@ the same data:
   budget rows; it is still listed.
 - **ISIC development set:** unchanged (30 rows, 0 absolute).
 
-**Version labels.** v0.1.1, v0.1.1b and v0.1.1c are internal development labels used while the
-benchmark was iterated; the first public release is 0.1.0 and includes all of them.
+**Names.** post-hoc 1, 2 and 3 are the three rounds of changes above, in order; the first public
+release, 0.1.0, includes all of them.
 
 ## Runtime
 
@@ -1134,7 +1136,7 @@ Samples flagged per check and severity (ISIC: same commit and defaults, `--binar
 A sample can appear in several check rows (G003 includes 18 samples with both a WARNING and an INFO
 class). No ERROR on either dataset.
 
-### Where the expectations failed: possible reasons (not verified / doğrulanmadı)
+### Where the expectations failed: possible reasons (not verified)
 
 - **G002 (31.9%, WARNING 31.7%).** The specks are tiny: median 1 px, p90 5 px, a median of 8 per
   finding (up to 440), spread over every class (person 156, potted plant 88, bicycle 85, cat 71 ...).

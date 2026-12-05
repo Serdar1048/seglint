@@ -66,7 +66,7 @@ def test_palette_forms_and_errors():
         parse_palette({"x": [1, 2, 3]})
 
 
-def test_phase2_keys(tmp_path):
+def test_tg_threshold_keys(tmp_path):
     (tmp_path / "seglint.toml").write_text(
         "background_index = 2\nanalysis_max_side = 0\n"
         "[thresholds]\njagged_mad_z = 7.5\nmin_split_samples = 12\n"

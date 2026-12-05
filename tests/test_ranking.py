@@ -77,7 +77,7 @@ from seglint.review import absolute_counts, budget_summary, is_absolute  # noqa:
 
 def test_is_absolute_covers_fixed_threshold_checks_only():
     assert is_absolute(_iss("T001", "a", 0.1, WARN))
-    # v0.1.1b: a fixed but heuristic threshold is "uncertain", not absolute (user-approved change)
+    # a fixed but heuristic threshold is "uncertain", not absolute
     assert not is_absolute(_iss("G003", "a", 0.1, WARN))  # fixed WARNING floor
     assert not is_absolute(_iss("G003", "a", 0.9, tier="relative"))  # relative tier
     assert not is_absolute(_iss("R001", "a", 0.9))
@@ -119,7 +119,7 @@ def test_absolute_counts_per_kind():
     ]
 
 
-# ---- v0.1.1b: heuristic fixed-threshold findings are "uncertain" (limited by the budget) ----
+# ---- heuristic fixed-threshold findings are "uncertain" (limited by the budget) ----
 ABS_EXPECTED = {"S001", "S002", "S003", "S004", "S005", "S006", "S007", "S008",
                 "T001", "T005", "T006"}  # fmt: skip
 
@@ -142,7 +142,7 @@ def test_g001_g002_g003_are_uncertain_and_cut_by_the_budget():
 
 def test_t001_t006_t005_and_s_findings_are_never_cut():
     b = budget_summary(rank_samples(_result(_mixed_issues(), n=40), Config(), {}), 1, None)
-    # v0.1.1c (user-approved): T005/T006 INFO are uncertain; s25 (T005 INFO) is not absolute
+    # T005/T006 INFO are uncertain; s25 (T005 INFO) is not absolute
     assert {r["sample_id"] for r in b["absolute_rows"]} == {"s22", "s23", "s24"}
     assert b["absolute_rows"][0]["sample_id"] == "s24"  # ERROR first
 

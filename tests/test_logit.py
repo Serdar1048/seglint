@@ -1,4 +1,4 @@
-"""R001 area fraction on a logit scale (v0.1.1): finite near 0 and 1, range inside [0, 1]."""
+"""R001 area fraction on a logit scale : finite near 0 and 1, range inside [0, 1]."""
 
 import math
 

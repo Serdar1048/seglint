@@ -15,7 +15,7 @@ from seglint.pipeline import run_pipeline
 from .fixtures.make_leakage import BAD_MASK_KINDS, DIHEDRAL_KINDS, make_leakage_dataset
 
 SEEDS = (0, 1, 2)
-MIN_RECALL = 0.95  # spec acceptance for phase 3 (exact and lightly modified copies)
+MIN_RECALL = 0.95  # acceptance floor (exact and lightly modified copies)
 MAX_CLEAN_FALSE_ALARM = 0.01
 ALL_KINDS = ("resize", "jpeg", "brightness", "noise", *DIHEDRAL_KINDS)
 
