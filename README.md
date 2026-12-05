@@ -8,8 +8,8 @@ judging the image content.
 ![Python 3.10-3.13](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Status: alpha (0.x). Default thresholds are provisional: they were chosen on ISIC 2018 and not
-validated on other datasets; run `seglint calibrate` for yours.
+Status: alpha (0.x). Some default thresholds were tuned on ISIC 2018 and have not been validated
+on other datasets; run `seglint calibrate` for yours.
 
 **For** anyone who prepares or receives a segmentation dataset (medical, industrial, everyday
 photos). **Use it** before training, after a labelling round, or when a new batch of masks
