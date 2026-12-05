@@ -983,6 +983,11 @@ in the VOC results below.
 
 ## Second dataset: Pascal VOC 2012 (pre-registered)
 
+> **Context (added after the run; the pre-registration below is unchanged).** Pascal VOC 2012
+> (everyday photos) is outside seglint's target domain, medical image segmentation. It was used as
+> a second dataset with a different labelling convention, and it exposed a problem with ignore
+> pixels in G002 (see "Post-hoc change: ignore pixels" further below).
+
 Written and committed **before** seglint was run on VOC. The expectations below are not changed
 after the run; the results section that follows compares against them as they stand here.
 
