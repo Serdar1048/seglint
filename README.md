@@ -105,13 +105,10 @@ Everything below is in [docs/benchmarks.md](docs/benchmarks.md) and
     too much.
 - **Negative results:** the jagged-outline check G005 measured at chance level (AUROC 0.48-0.52)
   and is off by default ([checks.md, "Evidence status"](docs/checks.md#evidence-status-per-check-final-perturbation-benchmark-v01-defaults)).
-  A small blind test with older defaults (n = 60 ISIC masks, one non-expert reviewer) found no
-  evidence that the top flags separate problematic masks from the rest: 8 of 30 flagged and 6 of
-  30 unflagged masks were labelled problematic ([benchmarks.md, "Blind test"](docs/benchmarks.md#blind-test-on-isic-2018-task-1)).
 - **External reference (post-hoc):** of 4 ISIC masks that a published paper excluded as
   fragmented, 3 are at ranks 1, 3 and 6 of the `--budget 30` review list and the 4th has only INFO
   findings (rank 115); a small, post-hoc check, not a recall estimate ([benchmarks.md, "External reference check"](docs/benchmarks.md#external-reference-check-post-hoc)).
-- **Precision has not been measured:** how many of the flagged samples are really wrong is not
+- **Precision has not been established:** how many of the flagged samples are really wrong is not
   known. No test with an independent labeller has been done.
 - A second, non-medical dataset (Pascal VOC) exposed a false-alarm source around ignore pixels,
   which was fixed; details in [docs/benchmarks.md](docs/benchmarks.md#post-hoc-change-ignore-pixels-made-after-the-voc-run-not-pre-registered).

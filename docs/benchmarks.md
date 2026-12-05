@@ -69,7 +69,8 @@ Results are in `docs/checks.md` (aggregate counts only; no claims about specific
 
 > **Scope note.** Errors that are only visible by comparing the mask with its image (a shifted or dilated mask, a coarse polygon, a wrong mask; the planned check M001) are **out of scope for v0.1 by design**: seglint judges masks without the image. This section measures how it does on them anyway; the numbers below are unchanged and were taken with an earlier version.
 
-A single human reviewer labelled 60 masks without knowing which ones seglint had flagged.
+A single human reviewer, the project author, labelled 60 masks without knowing which ones seglint
+had flagged.
 Nothing (checks, thresholds, tests) was changed before or after the labelling.
 
 **Method** (`scripts/blind_test.py`, outputs kept in the gitignored `bench_out/`):
