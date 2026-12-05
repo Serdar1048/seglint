@@ -3,144 +3,540 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>seglint report</title>
+<meta name="color-scheme" content="light dark">
+<title>seglint report: data</title>
 <style>
-body{font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#f4f5f7;color:#1c1e21}
-header{background:#22303f;color:#fff;padding:14px 24px}
-header h1{margin:0 0 4px;font-size:20px}
-header .meta{opacity:.8;font-size:12px;word-break:break-all}
-main{padding:16px 24px;max-width:1200px;margin:auto}
-.counters span{display:inline-block;margin-right:14px;padding:2px 10px;border-radius:10px;color:#fff;font-weight:600}
-.ERROR{background:#c0392b}.WARNING{background:#d68910}.INFO{background:#2874a6}
-table{border-collapse:collapse;background:#fff;margin:8px 0 18px}
-th,td{border:1px solid #d5d8dc;padding:4px 10px;text-align:left;vertical-align:top}
-th{background:#eaecee}
-h2{margin:22px 0 4px;font-size:17px}
-.filters{position:sticky;top:0;z-index:5;background:#fff;border:1px solid #d5d8dc;padding:8px 12px;margin:12px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.filters label{font-size:12px}
-.filters input[type=search]{min-width:220px}
-.card{background:#fff;border:1px solid #d5d8dc;border-radius:4px;margin:8px 0;padding:8px 10px}
+:root{--bg:#f5f6f8;--fg:#1b1f24;--card:#fff;--muted:#57606a;--border:#d0d7de;--accent:#0b5cad;--head:#1f2937;--headfg:#fff;--soft:#eef1f4;--info:#eaf2fb;--infob:#1d5fbf;--alert:#fff4e5;--alertb:#8a4b00;--why:#0b4f8a;--below:#6e7781}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--muted:#9da7b3;--border:#30363d;--accent:#79b8ff;--head:#010409;--headfg:#e6edf3;--soft:#1c2128;--info:#0f2236;--infob:#79b8ff;--alert:#2b1d0a;--alertb:#f0b35a;--why:#9ecbff;--below:#8b949e}}
+*{box-sizing:border-box}
+body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+header{background:var(--head);color:var(--headfg);padding:16px 24px}
+header h1{margin:0 0 4px;font-size:21px}
+header .meta{font-size:13px;opacity:.85;word-break:break-word}
+main{padding:16px 24px 40px;max-width:1240px;margin:auto}
+h2{margin:30px 0 6px;font-size:19px}
+h3{margin:18px 0 6px;font-size:16px}
+a{color:var(--accent)}
+code{font:13px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace}
+.panel-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px 18px;margin:14px 0}
+.headline{font-size:20px;font-weight:650;margin:0 0 10px}
+.bar{display:flex;height:22px;border-radius:5px;overflow:hidden;border:1px solid var(--border);background:var(--soft)}
+.bar span{display:block;height:100%}
+.legend{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}
+.legend .sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.ERROR{background:#b42318;color:#fff}.WARNING{background:#8a4b00;color:#fff}.INFO{background:#1d5fbf;color:#fff}.CLEAN{background:#1a7f37;color:#fff}
+.badge{display:inline-block;border-radius:4px;padding:0 7px;font-size:12px;font-weight:650;white-space:nowrap}
+.counters span{display:inline-block;margin-right:10px;padding:1px 9px;border-radius:10px;font-weight:600;font-size:13px}
+.note{font-size:13px;color:var(--muted)}
+.alert{background:var(--alert);border-left:5px solid var(--alertb);padding:10px 14px;border-radius:4px;margin:10px 0}
+.start{margin:6px 0;padding-left:0;list-style:none}
+.start li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--border)}
+.start li:last-child{border-bottom:0}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.groups ul{margin:4px 0;padding-left:20px}
+.scroll{overflow-x:auto;margin:8px 0 14px}
+table{border-collapse:collapse;background:var(--card);width:100%}
+th,td{border:1px solid var(--border);padding:5px 9px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:600;font-size:13px}
+td.num,th.num{text-align:right}
+.check-row{cursor:pointer}
+.check-row:hover,.check-row:focus{background:var(--soft);outline:none}
+.q{border:1px solid var(--border);background:var(--soft);color:var(--fg);border-radius:50%;width:22px;height:22px;font-weight:700;cursor:pointer;margin-left:6px;line-height:1}
+.detail-row td{background:var(--soft)}
+.detail-row dl{margin:2px 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}
+.detail-row dt{font-weight:600}.detail-row dd{margin:0}
+.thr{display:block;white-space:nowrap}
+.filters{position:sticky;top:0;z-index:5;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin:10px 0;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.filters label{font-size:13px}
+.filters select,.filters input{font:inherit;font-size:13px;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 4px}
+.filters input[type=search]{min-width:200px}
+.sid{word-break:break-all}
+button.more{font:inherit;padding:5px 14px;border-radius:5px;border:1px solid var(--border);background:var(--soft);color:var(--fg);cursor:pointer}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;margin:8px 0;padding:8px 12px}
 .card .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:6px}
-.badge{color:#fff;border-radius:3px;padding:0 6px;font-size:12px;font-weight:600}
 .panels{display:flex;flex-wrap:wrap;gap:6px}
 .panels figure{margin:0}
-.panels figcaption{font-size:11px;color:#566573}
-.panels img{display:block;max-width:100%;height:auto;image-rendering:auto;background:#d5d8dc}
-.missing{width:256px;height:128px;background:#d5d8dc;display:flex;align-items:center;justify-content:center;color:#566573}
-.msg{color:#34495e}
+.panels figcaption{font-size:11px;color:var(--muted)}
+.panels img{display:block;max-width:100%;height:auto;background:var(--soft)}
+.missing{width:256px;height:128px;max-width:100%;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.msg{color:var(--fg)}
 .pairinfo{margin:2px 0 6px}
-.why{font-size:13px;color:#1b4f72;margin:2px 0 6px}
-.below{color:#7b7d7d;background:#f2f3f4}
-.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:12px;background:#aab7b8;color:#fff}
+.why{font-size:13px;color:var(--why);margin:2px 0 4px}
+.below{color:var(--below)}
+.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:12px;background:var(--soft);border:1px solid var(--border);color:var(--fg)}
+.info-panel{background:var(--info);border:1px solid var(--border);border-left:5px solid var(--infob);border-radius:6px;padding:12px 16px;margin:12px 0}
+.info-badge{display:inline-block;border:1px solid var(--infob);color:var(--infob);border-radius:10px;padding:0 9px;font-size:12px;font-weight:600;margin-left:8px;vertical-align:2px}
 details{margin:10px 0}
 summary{cursor:pointer;font-weight:600}
-.normal td.num{text-align:right}
+pre{background:var(--soft);border:1px solid var(--border);border-radius:5px;padding:8px 10px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 .hidden{display:none !important}
-.note{font-size:12px;color:#566573}
-a{color:#1a5276}
+@media (max-width:700px){main{padding:10px 10px 30px}header{padding:12px}.headline{font-size:17px}.filters{position:static}.filters input[type=search]{min-width:0;width:100%}}
+@media print{body{background:#fff;color:#000}header{background:#fff;color:#000;border-bottom:2px solid #000}.filters,button,.no-print{display:none !important}.detail-row{display:table-row !important}.card,.panel-box,tr{break-inside:avoid}a{color:#000}.scroll{overflow:visible}}
 </style>
+<noscript><style>.detail-row{display:table-row !important}.js-only{display:none !important}</style></noscript>
 </head>
 <body>
 <header>
 <h1>seglint report</h1>
-<div class="meta">dataset: data &middot; 2026-12-03 20:32 &middot; seglint 0.1.0</div>
+<div class="meta">dataset: data &middot; 2026-12-05 13:01 &middot; seglint 0.1.0
+&middot; 56 samples
+&middot; splits: train, val &middot; sensitivity: balanced (k = 3.5) &middot; budget: not set</div>
 </header>
 <main>
-<p class="counters">
-56 samples scanned, 14 suspicious findings:
-<span class="ERROR">ERROR 3</span>
-<span class="WARNING">WARNING 11</span>
-<span class="INFO">INFO 0</span>
-</p>
-<p class="note" id="absolute-kinds">Absolute findings by kind (samples): 1 image without mask (S001), 1 size mismatch (S003), 1 empty mask (T001), 1 mask fills the image (T006).</p><p class="note">Findings are suspicious samples to look at, not confirmed errors. Relative findings mean "extreme relative to this dataset", not "error".</p>
 
-<section id="normal">
-<h2>What is normal in this dataset</h2>
-<p class="note">
-Statistics computed from this dataset (55 usable samples).
-Relative checks flag a mask that is further than k = 3.5 robust deviations from the median
-(balanced sensitivity, k set by: default).
-</p>
-<table class="normal">
-<tr><th>measure</th><th>class</th><th>samples</th><th>median</th><th>normal range</th><th>stats of</th></tr>
-<tr><td>area fraction</td><td>1</td><td class="num">54</td><td class="num">10.9%</td><td class="num">5.7%–19.8%</td><td>class</td></tr>
-<tr><td>centroid x</td><td>1</td><td class="num">54</td><td class="num">0.50</td><td class="num">0.39–0.60</td><td>class</td></tr>
-<tr><td>centroid y</td><td>1</td><td class="num">54</td><td class="num">0.50</td><td class="num">0.39–0.60</td><td>class</td></tr>
-<tr><td>solidity</td><td>1</td><td class="num">54</td><td class="num">0.98</td><td class="num">0.88–1.00</td><td>class</td></tr>
-<tr><td>elongation</td><td>1</td><td class="num">54</td><td class="num">1.14</td><td class="num">0.57–2.30</td><td>class</td></tr>
-<tr><td>object count</td><td>1</td><td class="num">54</td><td class="num">1</td><td class="num">1–2</td><td>class</td></tr>
-<tr><td>small-hole share</td><td>1</td><td class="num">54</td><td class="num">0.0001%</td><td class="num">0.0000%–0.0002%</td><td>class</td></tr>
-<tr><td>speckle count</td><td>1</td><td class="num">54</td><td class="num">0</td><td class="num">0–1</td><td>class</td></tr>
-</table>
-<h3>Dataset profile</h3>
-<p class="note">Facts about the dataset, not mask-quality findings (border contact and image size are not counted as suspicious; <code>--include-profile-checks</code> turns G004/T003 back on).</p>
-<ul id="profile">
-<li>3.6% of the masks touch the image border (2 of 55).</li>
-<li>Resolution: 2 distinct size(s) over 55 images; median 128x128, 0.00-0.02 MP; 1 size outlier(s).</li>
+<section id="overview" class="panel-box" aria-label="summary">
+<p class="headline">12 of 56 samples have at least one suspicious finding (21.4%)</p>
+<div class="bar" role="img" aria-label="Samples by their most severe finding: ERROR 4, WARNING (no ERROR) 8, INFO only 0, clean 44">
+<span class="ERROR" style="width:7.143%" title="ERROR: 4 (7.1%)"></span><span class="WARNING" style="width:14.286%" title="WARNING (no ERROR): 8 (14.3%)"></span><span class="CLEAN" style="width:78.571%" title="clean: 44 (78.6%)"></span></div>
+<ul class="legend" id="overview-legend">
+<li><span class="sw ERROR"></span>✖ <strong>ERROR</strong>: 4 (7.1%)</li>
+<li><span class="sw WARNING"></span>▲ <strong>WARNING (no ERROR)</strong>: 8 (14.3%)</li>
+<li><span class="sw INFO"></span>● <strong>INFO only</strong>: 0 (0.0%)</li>
+<li><span class="sw CLEAN"></span>✔ <strong>clean</strong>: 44 (78.6%)</li>
 </ul>
+<p class="counters">14 suspicious findings in total:
+<span class="ERROR">✖ ERROR 3</span><span class="WARNING">▲ WARNING 11</span><span class="INFO">● INFO 0</span></p>
+<p class="note">Findings are suspicious samples to look at, not confirmed errors. Relative findings mean &#34;extreme relative to this dataset&#34;, not &#34;error&#34;. ERROR = structure or leakage problem; WARNING = likely defect; INFO = worth a look.</p>
 </section>
 
+<section id="start">
+<h2>Where to start</h2>
+<ol class="start">
+<li><span class="badge ERROR">✖ 1</span><span>1 duplicate pair(s) across splits: the same image is in more than one split, so evaluation scores can be too optimistic. Fix these first. <a href="#pairs">Go there</a></span></li>
+<li><span class="badge ERROR">✖ 2</span><span>Definite defects in 4 sample(s): 1 image without mask (S001), 1 size mismatch (S003), 1 empty mask (T001), 1 mask fills the image (T006). These are not a matter of judgement; look at them first. <a href="#findings">Go there</a></span></li>
+<li><span class="badge WARNING">▲ 3</span><span>5 sample(s) to review: their masks exceed a heuristic limit or are extreme relative to this dataset. The findings list below is ordered by severity and suspicion; start at the top. <a href="#findings">Go there</a></span></li>
+</ol>
+<div class="groups">
+<div class="panel-box" id="group-definite">
+<h3>Definite defects &middot; 4 sample(s)</h3>
+<p class="note">Objective problems (file, structure, empty or image-filling masks). Never cut by --budget.</p>
+<ul><li><code>S001</code> Image without a mask: 1 sample(s)</li><li><code>S003</code> Image and mask sizes differ: 1 sample(s)</li><li><code>T001</code> Empty mask: 1 sample(s)</li><li><code>T006</code> Mask covers (almost) the whole image: 1 sample(s)</li></ul>
+<p class="note" id="absolute-kinds">Absolute findings by kind (samples): 1 image without mask (S001), 1 size mismatch (S003), 1 empty mask (T001), 1 mask fills the image (T006).</p></div>
+<div class="panel-box" id="group-uncertain">
+<h3>To review (heuristic or extreme for this dataset) &middot; 5 sample(s)</h3>
+<p class="note">A fixed but heuristic limit was crossed, or the mask is extreme relative to the rest of this dataset. Often a defect, sometimes a correct but unusual mask.</p>
+<ul><li><code>R001</code> Unusual object size for this dataset: 2 sample(s)</li><li><code>G001</code> Fragmented mask: 1 sample(s)</li><li><code>G002</code> Speckles: 1 sample(s)</li><li><code>G003</code> Small holes: 1 sample(s)</li><li><code>R002</code> Unusual object position for this dataset: 1 sample(s)</li><li><code>R004</code> Unusual number of objects for this dataset: 1 sample(s)</li></ul>
+</div>
+</div>
+</section>
 
-<h2>Summary</h2>
+<section id="checks">
+<h2>Checks at a glance</h2>
+<p class="note">One row per check. Click a row (or its ?) for what the check looks for, what a finding means, the setting that changes it and its known weak spot.</p>
+<div class="scroll">
 <table id="summary">
-<tr><th>check</th><th>suspicious findings</th><th>severity</th><th>examples shown</th></tr>
-<tr><td><a href="#check-G001">G001</a></td><td>1</td>
-<td>WARNING 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-G002">G002</a></td><td>1</td>
-<td>WARNING 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-G003">G003</a></td><td>1</td>
-<td>WARNING 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-L001">L001</a></td><td>2</td>
-<td>WARNING 2</td>
-<td>2</td></tr>
-<tr><td><a href="#pairs">L003</a></td><td>1</td>
-<td>ERROR 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-R001">R001</a></td><td>2</td>
-<td>WARNING 2</td>
-<td>2</td></tr>
-<tr><td><a href="#check-R002">R002</a></td><td>1</td>
-<td>WARNING 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-R004">R004</a></td><td>1</td>
-<td>WARNING 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-S001">S001</a></td><td>1</td>
-<td>ERROR 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-S003">S003</a></td><td>1</td>
-<td>ERROR 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-T001">T001</a></td><td>1</td>
-<td>WARNING 1</td>
-<td>1</td></tr>
-<tr><td><a href="#check-T006">T006</a></td><td>1</td>
-<td>WARNING 1</td>
-<td>1</td></tr>
+<thead><tr><th>check</th><th>what it is</th><th>type</th><th class="num">samples</th><th class="num">suspicious findings</th><th>severity</th><th>threshold · where it comes from</th><th class="num">examples shown</th></tr></thead>
+<tbody>
+<tr class="check-row" data-detail="d-S001" tabindex="0">
+<td><a href="#check-S001"><code>S001</code></a></td>
+<td>Image without a mask<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-S001" title="What does S001 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge ERROR">✖ ERROR 1</span> </td>
+<td><span class="thr"><code>mask_suffix</code> = not set <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-S001" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>An image file with no mask of the same name.</dd>
+<dt>What a finding means</dt><dd>This image cannot be used for training or evaluation until it gets a mask.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: mask_suffix</dd>
+<dt>Known weak spot</dt><dd>Images left unlabelled on purpose, or a mask naming scheme seglint does not know (set mask_suffix).</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-S002" tabindex="0">
+<td><code>S002</code></td>
+<td>Mask without an image<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-S002" title="What does S002 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>mask_suffix</code> = not set <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-S002" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A mask file with no image of the same name.</dd>
+<dt>What a finding means</dt><dd>The mask is orphaned: its image is missing or named differently.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: mask_suffix</dd>
+<dt>Known weak spot</dt><dd>Same naming caveat as S001; images stored outside the scanned folder.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-S003" tabindex="0">
+<td><a href="#check-S003"><code>S003</code></a></td>
+<td>Image and mask sizes differ<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-S003" title="What does S003 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge ERROR">✖ ERROR 1</span> </td>
+<td>-</td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-S003" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>Image and mask with different pixel sizes.</dd>
+<dt>What a finding means</dt><dd>The mask cannot line up with its image pixel for pixel.</dd>
+<dt>Change it with</dt><dd>no threshold (any occurrence counts)</dd>
+<dt>Known weak spot</dt><dd>Datasets that store masks at a lower resolution on purpose are flagged on every sample.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-S005" tabindex="0">
+<td><code>S005</code></td>
+<td>Unknown class value<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-S005" title="What does S005 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>classes</code> = not set <span class="note">&middot; default</span></span><span class="thr"><code>ignore_index</code> = 255 <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-S005" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>Mask pixels whose value is not in the declared class list (nor the ignore index).</dd>
+<dt>What a finding means</dt><dd>A label outside your class list: a typo in the labels, or an incomplete class list.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: classes, ignore_index</dd>
+<dt>Known weak spot</dt><dd>An incomplete classes list, or masks that store instance ids instead of classes. A single stray pixel is enough.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-S006" tabindex="0">
+<td><code>S006</code></td>
+<td>Unexpected mask format<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-S006" title="What does S006 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td>-</td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-S006" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A mask that is not single-channel or palette-indexed (for example RGB).</dd>
+<dt>What a finding means</dt><dd>Class ids may not be read correctly from this mask.</dd>
+<dt>Change it with</dt><dd>no threshold (any occurrence counts)</dd>
+<dt>Known weak spot</dt><dd>Colour-coded masks that are intended; pass the palette with --palette.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-S007" tabindex="0">
+<td><code>S007</code></td>
+<td>Photo rotation may not match the mask<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-S007" title="What does S007 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td>-</td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-S007" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>An image rotated by its EXIF tag (width and height swap) whose mask has the unrotated size.</dd>
+<dt>What a finding means</dt><dd>Depending on how your loader reads the image, the mask may be rotated against it.</dd>
+<dt>Change it with</dt><dd>no threshold (any occurrence counts)</dd>
+<dt>Known weak spot</dt><dd>Pipelines that ignore EXIF for both image and mask are consistent, but still flagged.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-S008" tabindex="0">
+<td><code>S008</code></td>
+<td>Mask saved as JPEG<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-S008" title="What does S008 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td>-</td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-S008" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A mask stored in a lossy format (JPEG).</dd>
+<dt>What a finding means</dt><dd>Compression changes pixel values near edges, so class ids are no longer exact.</dd>
+<dt>Change it with</dt><dd>no threshold (any occurrence counts)</dd>
+<dt>Known weak spot</dt><dd>Very low: a JPEG mask is only harmless if its pixel values are never read as classes.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-T001" tabindex="0">
+<td><a href="#check-T001"><code>T001</code></a></td>
+<td>Empty mask<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-T001" title="What does T001 mean?">?</button></td>
+<td>definite defect</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge WARNING">▲ WARNING 1</span> </td>
+<td><span class="thr"><code>allow_empty_masks</code> = False <span class="note">&middot; default</span></span><span class="thr"><code>background_index</code> = 0 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-T001" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A mask with no labelled object (only background or ignore pixels).</dd>
+<dt>What a finding means</dt><dd>The object was not annotated, or the mask was not saved.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: allow_empty_masks, background_index</dd>
+<dt>Known weak spot</dt><dd>Datasets with intentional negative (empty) samples; set allow_empty_masks = true.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-T002" tabindex="0">
+<td><code>T002</code></td>
+<td>Missing or very rare class in a split<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-T002" title="What does T002 mean?">?</button></td>
+<td>to review</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>rare_class_pixel_frac</code> = 0.0003 <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-T002" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A class with no pixels, or very few pixels, in one split (or never seen at all).</dd>
+<dt>What a finding means</dt><dd>A model trained or tested on this split barely sees the class.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.rare_class_pixel_frac</dd>
+<dt>Known weak spot</dt><dd>Classes that are rare by nature, and small splits that miss a class by chance.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-T004" tabindex="0">
+<td><code>T004</code></td>
+<td>Class mix differs between splits<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-T004" title="What does T004 mean?">?</button></td>
+<td>to review</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>split_drift_z</code> = 5 <span class="note">&middot; default</span></span><span class="thr"><code>split_drift_min_tv</code> = 0.03 <span class="note">&middot; default</span></span><span class="thr"><code>min_split_samples</code> = 30 <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-T004" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A split whose class proportions differ clearly from train.</dd>
+<dt>What a finding means</dt><dd>Evaluation on this split may not reflect training conditions.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.split_drift_z, thresholds.split_drift_min_tv, thresholds.min_split_samples</dd>
+<dt>Known weak spot</dt><dd>Splits that are small or stratified differently on purpose (for example a test set from another site).</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-T005" tabindex="0">
+<td><code>T005</code></td>
+<td>Almost empty mask<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-T005" title="What does T005 mean?">?</button></td>
+<td>definite at WARNING, to review at INFO</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>near_empty_info_frac</code> = 0.001 <span class="note">&middot; default</span></span><span class="thr"><code>near_empty_warn_frac</code> = 0.0001 <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-T005" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A mask whose object covers a tiny share of the image.</dd>
+<dt>What a finding means</dt><dd>Often a stray click or a truncated annotation instead of a real object.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.near_empty_info_frac, thresholds.near_empty_warn_frac</dd>
+<dt>Known weak spot</dt><dd>Datasets of tiny objects (cells, stars, small defects). Only the WARNING level counts as a definite defect.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-T006" tabindex="0">
+<td><a href="#check-T006"><code>T006</code></a></td>
+<td>Mask covers (almost) the whole image<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-T006" title="What does T006 mean?">?</button></td>
+<td>definite at WARNING, to review at INFO</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge WARNING">▲ WARNING 1</span> </td>
+<td><span class="thr"><code>full_mask_info_frac</code> = 0.95 <span class="note">&middot; default</span></span><span class="thr"><code>full_mask_warn_frac</code> = 0.99 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-T006" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A mask whose object covers 95% or more of the image.</dd>
+<dt>What a finding means</dt><dd>Often an inverted mask (background labelled as object) or a filled placeholder.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.full_mask_info_frac, thresholds.full_mask_warn_frac</dd>
+<dt>Known weak spot</dt><dd>Close-ups where the object really fills the frame; datasets where class 0 is not background. Only the WARNING level counts as a definite defect.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-G001" tabindex="0">
+<td><a href="#check-G001"><code>G001</code></a></td>
+<td>Fragmented mask<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-G001" title="What does G001 mean?">?</button></td>
+<td>to review</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge WARNING">▲ WARNING 1</span> </td>
+<td><span class="thr"><code>max_components_per_class</code> = 10 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-G001" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A class split into more separate parts than the limit (tiny specks not counted).</dd>
+<dt>What a finding means</dt><dd>The annotation may be broken into pieces, or several objects were merged into one class.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.max_components_per_class</dd>
+<dt>Known weak spot</dt><dd>Datasets with many small instances per class (cells, crowds); raise the limit per class.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-G002" tabindex="0">
+<td><a href="#check-G002"><code>G002</code></a></td>
+<td>Speckles<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-G002" title="What does G002 mean?">?</button></td>
+<td>to review</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge WARNING">▲ WARNING 1</span> </td>
+<td><span class="thr"><code>speckle_max_area_frac</code> = 0.0001 <span class="note">&middot; default</span></span><span class="thr"><code>speckle_warn_count</code> = 3 <span class="note">&middot; default</span></span><span class="thr"><code>relative_k_speckles</code> = 0 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-G002" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>Tiny isolated blobs of a class (a few pixels).</dd>
+<dt>What a finding means</dt><dd>Usually brush noise left by the annotation tool.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.speckle_max_area_frac, thresholds.speckle_warn_count, thresholds.relative_k_speckles</dd>
+<dt>Known weak spot</dt><dd>Tiny objects that are real; a class whose only object is tiny is still reported.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-G003" tabindex="0">
+<td><a href="#check-G003"><code>G003</code></a></td>
+<td>Small holes<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-G003" title="What does G003 mean?">?</button></td>
+<td>to review</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge WARNING">▲ WARNING 1</span> </td>
+<td><span class="thr"><code>small_hole_max_area_frac</code> = 0.0005 <span class="note">&middot; default</span></span><span class="thr"><code>small_hole_warn_area_frac</code> = 0.002 <span class="note">&middot; default</span></span><span class="thr"><code>relative_k_holes</code> = 0 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-G003" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>Small holes inside a class region.</dd>
+<dt>What a finding means</dt><dd>Usually gaps the annotator&#39;s brush missed.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.small_hole_max_area_frac, thresholds.small_hole_warn_area_frac, thresholds.relative_k_holes</dd>
+<dt>Known weak spot</dt><dd>Objects with real holes (rings) and the pockets of very detailed outlines. The 0.2% WARNING floor was chosen on one dataset (ISIC) and is provisional.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-R001" tabindex="0">
+<td><a href="#check-R001"><code>R001</code></a></td>
+<td>Unusual object size for this dataset<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-R001" title="What does R001 mean?">?</button></td>
+<td>to review</td>
+<td class="num">2</td>
+<td class="num">2</td>
+<td><span class="badge WARNING">▲ WARNING 2</span> </td>
+<td><span class="thr"><code>relative_k</code> = 3.5 <span class="note">&middot; default</span></span><span class="thr"><code>relative_k_area_frac</code> = 0 <span class="note">&middot; default</span></span><span class="thr"><code>relative_warn_factor</code> = 2 <span class="note">&middot; default</span></span></td>
+<td class="num">2</td>
+</tr>
+<tr class="detail-row" id="d-R001" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A class area (share of the image) far from what is normal in this dataset.</dd>
+<dt>What a finding means</dt><dd>The mask is much smaller or larger than the others: possibly truncated, a wrong class or a wrong crop.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.relative_k, thresholds.relative_k_area_frac, thresholds.relative_warn_factor</dd>
+<dt>Known weak spot</dt><dd>Datasets whose object sizes vary a lot; there it stays quiet on purpose.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-R002" tabindex="0">
+<td><a href="#check-R002"><code>R002</code></a></td>
+<td>Unusual object position for this dataset<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-R002" title="What does R002 mean?">?</button></td>
+<td>to review</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge WARNING">▲ WARNING 1</span> </td>
+<td><span class="thr"><code>relative_k</code> = 3.5 <span class="note">&middot; default</span></span><span class="thr"><code>relative_k_position</code> = 0 <span class="note">&middot; default</span></span><span class="thr"><code>relative_warn_factor</code> = 2 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-R002" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A class centre far from where this dataset normally puts it.</dd>
+<dt>What a finding means</dt><dd>The mask may be shifted or placed on the wrong spot.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.relative_k, thresholds.relative_k_position, thresholds.relative_warn_factor</dd>
+<dt>Known weak spot</dt><dd>Off-centre objects that are correct, and datasets whose composition varies by design. It cannot see the image, so it cannot tell which one it is.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-R003" tabindex="0">
+<td><code>R003</code></td>
+<td>Unusual shape for this dataset<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-R003" title="What does R003 mean?">?</button></td>
+<td>to review</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>relative_k</code> = 3.5 <span class="note">&middot; default</span></span><span class="thr"><code>relative_k_shape</code> = 0 <span class="note">&middot; default</span></span><span class="thr"><code>relative_warn_factor</code> = 2 <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-R003" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A largest part far more concave or stretched than the rest of the dataset.</dd>
+<dt>What a finding means</dt><dd>Possibly a bad polygon, or objects merged or cut.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.relative_k, thresholds.relative_k_shape, thresholds.relative_warn_factor</dd>
+<dt>Known weak spot</dt><dd>Datasets with legitimately varied shapes (vessels, roads, cracks).</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-R004" tabindex="0">
+<td><a href="#check-R004"><code>R004</code></a></td>
+<td>Unusual number of objects for this dataset<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-R004" title="What does R004 mean?">?</button></td>
+<td>to review</td>
+<td class="num">1</td>
+<td class="num">1</td>
+<td><span class="badge WARNING">▲ WARNING 1</span> </td>
+<td><span class="thr"><code>relative_k</code> = 3.5 <span class="note">&middot; default</span></span><span class="thr"><code>relative_k_object_count</code> = 0 <span class="note">&middot; default</span></span><span class="thr"><code>relative_warn_factor</code> = 2 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-R004" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>Many more separate parts of a class than usual in this dataset.</dd>
+<dt>What a finding means</dt><dd>Possibly a fragmented annotation or extra objects.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.relative_k, thresholds.relative_k_object_count, thresholds.relative_warn_factor</dd>
+<dt>Known weak spot</dt><dd>Datasets that mix single-object and multi-object images.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-L001" tabindex="0">
+<td><a href="#check-L001"><code>L001</code></a></td>
+<td>Identical image file<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-L001" title="What does L001 mean?">?</button></td>
+<td>dataset hygiene</td>
+<td class="num">2</td>
+<td class="num">2</td>
+<td><span class="badge WARNING">▲ WARNING 2</span> </td>
+<td>-</td>
+<td class="num">2</td>
+</tr>
+<tr class="detail-row" id="d-L001" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>Image files that are byte-for-byte the same.</dd>
+<dt>What a finding means</dt><dd>The same picture is in the dataset twice; across splits it leaks test data into training.</dd>
+<dt>Change it with</dt><dd>no threshold (any occurrence counts)</dd>
+<dt>Known weak spot</dt><dd>Datasets that repeat images on purpose (augmented copies saved to disk).</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-L002" tabindex="0">
+<td><code>L002</code></td>
+<td>Near-duplicate image in the same split<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-L002" title="What does L002 mean?">?</button></td>
+<td>dataset hygiene</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>near_dup_hamming</code> = 6 <span class="note">&middot; default</span></span><span class="thr"><code>near_dup_dhash_hamming</code> = 8 <span class="note">&middot; default</span></span><span class="thr"><code>near_identical_hamming</code> = 4 <span class="note">&middot; default</span></span><span class="thr"><code>near_identical_dhash_hamming</code> = 4 <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-L002" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>Images that look the same after resizing, re-encoding, brightness change, mirroring or rotation, inside one split.</dd>
+<dt>What a finding means</dt><dd>Repeated content; the model sees it more often than the rest.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.near_dup_hamming, thresholds.near_dup_dhash_hamming, thresholds.near_identical_hamming, thresholds.near_identical_dhash_hamming</dd>
+<dt>Known weak spot</dt><dd>Augmented copies saved on purpose, and photos that are similar by nature. Cropped copies are mostly missed.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-L003" tabindex="0">
+<td><a href="#pairs"><code>L003</code></a></td>
+<td>Near-duplicate image across splits (leakage)<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-L003" title="What does L003 mean?">?</button></td>
+<td>dataset hygiene</td>
+<td class="num">2</td>
+<td class="num">1</td>
+<td><span class="badge ERROR">✖ ERROR 1</span> </td>
+<td><span class="thr"><code>near_dup_hamming</code> = 6 <span class="note">&middot; default</span></span><span class="thr"><code>near_dup_dhash_hamming</code> = 8 <span class="note">&middot; default</span></span><span class="thr"><code>near_identical_hamming</code> = 4 <span class="note">&middot; default</span></span><span class="thr"><code>near_identical_dhash_hamming</code> = 4 <span class="note">&middot; default</span></span></td>
+<td class="num">1</td>
+</tr>
+<tr class="detail-row" id="d-L003" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>The same image (or a lightly changed copy) in two different splits.</dd>
+<dt>What a finding means</dt><dd>Test or validation data leaks into training, so evaluation scores look better than they are.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.near_dup_hamming, thresholds.near_dup_dhash_hamming, thresholds.near_identical_hamming, thresholds.near_identical_dhash_hamming</dd>
+<dt>Known weak spot</dt><dd>Photos that are similar by nature can match at the &#39;similar&#39; level. Cropped copies are mostly missed.</dd>
+</dl></td></tr>
+<tr class="check-row" data-detail="d-L004" tabindex="0">
+<td><code>L004</code></td>
+<td>Duplicate images with different masks<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-L004" title="What does L004 mean?">?</button></td>
+<td>to review</td>
+<td class="num">0</td>
+<td class="num">0</td>
+<td>-</td>
+<td><span class="thr"><code>mask_iou_warn</code> = 0.5 <span class="note">&middot; default</span></span><span class="thr"><code>mask_iou_info</code> = 0.9 <span class="note">&middot; default</span></span></td>
+<td class="num">0</td>
+</tr>
+<tr class="detail-row" id="d-L004" hidden><td colspan="8"><dl>
+<dt>Looks for</dt><dd>A duplicate pair whose two masks disagree (low overlap, IoU).</dd>
+<dt>What a finding means</dt><dd>The same picture was annotated twice in different ways; at least one mask may be wrong.</dd>
+<dt>Change it with</dt><dd>in seglint.toml: thresholds.mask_iou_warn, thresholds.mask_iou_info</dd>
+<dt>Known weak spot</dt><dd>Two annotators drawing the same object slightly differently; the IoU limits are provisional.</dd>
+</dl></td></tr>
+</tbody>
 </table>
+</div>
+</section>
 
+<section id="findings">
+<h2>All findings (14)</h2>
+<p class="note">Ordered like the review list: most severe first, then most suspicious (how rare the score is among the scanned samples). Filters apply to this list and to the example cards.</p>
 <div class="filters" id="filters">
 <label>check <select id="f-check"><option value="">all</option>
-<option>G001</option><option>G002</option><option>G003</option><option>L001</option><option>L003</option><option>R001</option><option>R002</option><option>R004</option><option>S001</option><option>S003</option><option>T001</option><option>T006</option></select></label>
+<option value="G001">G001 &middot; Fragmented mask</option><option value="G002">G002 &middot; Speckles</option><option value="G003">G003 &middot; Small holes</option><option value="L001">L001 &middot; Identical image file</option><option value="L003">L003 &middot; Near-duplicate image across splits (leakage)</option><option value="R001">R001 &middot; Unusual object size for this dataset</option><option value="R002">R002 &middot; Unusual object position for this dataset</option><option value="R004">R004 &middot; Unusual number of objects for this dataset</option><option value="S001">S001 &middot; Image without a mask</option><option value="S003">S003 &middot; Image and mask sizes differ</option><option value="T001">T001 &middot; Empty mask</option><option value="T006">T006 &middot; Mask covers (almost) the whole image</option></select></label>
 <label>severity <select id="f-sev"><option value="">all</option>
 <option>ERROR</option><option>WARNING</option><option>INFO</option></select></label>
 <label>split <select id="f-split"><option value="">all</option>
 <option>train</option><option>val</option></select></label>
-<label>search <input type="search" id="f-text" placeholder="sample id or message"></label>
+<label>class <select id="f-class"><option value="">all</option>
+<option>1</option></select></label>
+<label>search <input type="search" id="f-text" placeholder="file name or message"></label>
 <label title="Hides relative findings whose distance from the normal is below t times the threshold; it can only tighten, because findings under the current threshold are not in this page.">stricter than t&times; threshold <input type="range" id="f-ratio" min="1" max="11.8" step="0.1" value="1"> <span id="f-ratio-v">1.0</span></label>
 <span class="note" id="f-count"></span>
 </div>
+<noscript><p class="note">The full findings list needs JavaScript; the example cards below work without it.</p></noscript>
+<div class="scroll js-only">
+<table id="findings-table" data-view="view" data-count="{shown} of {total} findings match" data-more="Show {n} more">
+<thead><tr><th>severity</th><th>check</th><th>sample</th><th>split</th><th>class</th><th>why it was flagged</th><th>example</th></tr></thead>
+<tbody id="f-rows"></tbody>
+</table>
+</div>
+<p class="js-only"><button type="button" class="more" id="f-more" hidden></button> <span class="note" id="f-rows-count"></span></p>
+<script type="application/json" id="findings-data">{"fields":["s","c","id","b","sp","cl","m","w","a","r"],"names":{"G001":"Fragmented mask","G002":"Speckles","G003":"Small holes","L001":"Identical image file","L003":"Near-duplicate image across splits (leakage)","R001":"Unusual object size for this dataset","R002":"Unusual object position for this dataset","R004":"Unusual number of objects for this dataset","S001":"Image without a mask","S003":"Image and mask sizes differ","T001":"Empty mask","T006":"Mask covers (almost) the whole image"},"rows":[["ERROR","S003","train/img_007","","train","","image is 128x128 but mask is 64x64 (suspicious size mismatch)","","c10",null],["ERROR","S001","train/img_008","","train","","image has no matching mask file (suspicious)","","c9",null],["ERROR","L003","train/img_011","val/img_050","train val","","near-identical image pair: val/img_050 in another split (possible leakage) (pHash Hamming 0, dHash 0) (suspicious)","","c13",null],["WARNING","T001","train/img_001","","train","","mask has no foreground pixels (only background/ignore); suspicious unless negative samples are intentional (allow_empty_masks)","","c11",null],["WARNING","R004","train/img_005","","train","1","class 1 object count 12 is extreme relative to this dataset (median 1 in this class, normal range 1-2) (unusual for this dataset)","","c8",3.55],["WARNING","R002","train/img_006","","train","1","class 1 centroid x 0.16 is extreme relative to this dataset (median 0.50 in this class, normal range 0.39-0.60) (unusual for this dataset)","","c7",3.221],["WARNING","T006","train/img_002","","train","","mask covers 99.8% of the image; suspicious (is the background missing?)","covers 99.8% of the image (threshold 95%, WARNING from 99%)","c12",null],["WARNING","G003","train/img_003","","train","1","class 1 has 5 small hole(s) (\u003c= 8 px); possible annotation gaps (suspicious)","small holes cover 1.23% of class 1 (5 holes; WARNING from 0.2%)","c2",null],["WARNING","G002","train/img_004","","train","1","class 1 has 5 tiny component(s) (\u003c= 4 px on the 128x128 grid); possible speckle noise (suspicious)","5 tiny components in class 1 (WARNING from 3, size limit 4 px)","c1",null],["WARNING","G001","train/img_005","","train","1","class 1 is split into 12 components (limit 10); fragmented mask (suspicious)","12 components in class 1 (limit 10)","c0",null],["WARNING","R001","train/img_002","","train","1","class 1 area fraction 99.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)","","c5",11.739],["WARNING","R001","train/img_005","","train","1","class 1 area fraction 1.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)","","c6",2.69],["WARNING","L001","train/img_009","","train","","image is byte-identical to 1 other sample(s) in the same split (duplicate)","","c3",null],["WARNING","L001","train/img_010","","train","","image is byte-identical to 1 other sample(s) in the same split (duplicate)","","c4",null]]}</script>
 
 
+
+<h2 id="examples">Examples per check</h2>
+<p class="note">Image, mask and overlay of the highest-scoring findings of each check.</p>
 <section id="check-G001">
-<h2>G001 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c0" data-badges="G001:WARNING" data-split="train" data-text="train/img_005 class 1 is split into 12 components (limit 10); fragmented mask (suspicious)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>G001</strong><strong>train/img_005</strong>
-<span>split train</span><span>score 0.60</span></div>
+<h3>G001 &middot; Fragmented mask &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c0" data-badges="G001:WARNING" data-split="train" data-cls="1" data-text="train/img_005 class 1 is split into 12 components (limit 10); fragmented mask (suspicious)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>G001</code> Fragmented mask</strong><strong class="sid">train/img_005</strong>
+<span>split train</span><span>class 1</span><span>score 0.60</span></div>
 <div class="msg">class 1 is split into 12 components (limit 10); fragmented mask (suspicious)</div>
 <div class="why">why flagged: 12 components in class 1 (limit 10)</div><div class="panels">
 <figure class="panel">
@@ -158,11 +554,11 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-G002">
-<h2>G002 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c1" data-badges="G002:WARNING" data-split="train" data-text="train/img_004 class 1 has 5 tiny component(s) (&lt;= 4 px on the 128x128 grid); possible speckle noise (suspicious)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>G002</strong><strong>train/img_004</strong>
-<span>split train</span><span>score 0.62</span></div>
+<h3>G002 &middot; Speckles &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c1" data-badges="G002:WARNING" data-split="train" data-cls="1" data-text="train/img_004 class 1 has 5 tiny component(s) (&lt;= 4 px on the 128x128 grid); possible speckle noise (suspicious)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>G002</code> Speckles</strong><strong class="sid">train/img_004</strong>
+<span>split train</span><span>class 1</span><span>score 0.62</span></div>
 <div class="msg">class 1 has 5 tiny component(s) (&lt;= 4 px on the 128x128 grid); possible speckle noise (suspicious)</div>
 <div class="why">why flagged: 5 tiny components in class 1 (WARNING from 3, size limit 4 px)</div><div class="panels">
 <figure class="panel">
@@ -180,11 +576,11 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-G003">
-<h2>G003 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c2" data-badges="G003:WARNING" data-split="train" data-text="train/img_003 class 1 has 5 small hole(s) (&lt;= 8 px); possible annotation gaps (suspicious)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>G003</strong><strong>train/img_003</strong>
-<span>split train</span><span>score 0.77</span></div>
+<h3>G003 &middot; Small holes &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c2" data-badges="G003:WARNING" data-split="train" data-cls="1" data-text="train/img_003 class 1 has 5 small hole(s) (&lt;= 8 px); possible annotation gaps (suspicious)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>G003</code> Small holes</strong><strong class="sid">train/img_003</strong>
+<span>split train</span><span>class 1</span><span>score 0.77</span></div>
 <div class="msg">class 1 has 5 small hole(s) (&lt;= 8 px); possible annotation gaps (suspicious)</div>
 <div class="why">why flagged: small holes cover 1.23% of class 1 (5 holes; WARNING from 0.2%)</div><div class="panels">
 <figure class="panel">
@@ -202,10 +598,10 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-L001">
-<h2>L001 &mdash; 2 suspicious findings</h2>
-<div class="card item finding" id="c3" data-badges="L001:WARNING" data-split="train" data-text="train/img_009 image is byte-identical to 1 other sample(s) in the same split (duplicate)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>L001</strong><strong>train/img_009</strong>
+<h3>L001 &middot; Identical image file &mdash; 2 suspicious findings</h3>
+<div class="card item finding" id="c3" data-badges="L001:WARNING" data-split="train" data-cls="" data-text="train/img_009 image is byte-identical to 1 other sample(s) in the same split (duplicate)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>L001</code> Identical image file</strong><strong class="sid">train/img_009</strong>
 <span>split train</span><span>score 1.00</span></div>
 <div class="msg">image is byte-identical to 1 other sample(s) in the same split (duplicate)</div>
 <div class="panels">
@@ -222,9 +618,9 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<div class="card item finding" id="c4" data-badges="L001:WARNING" data-split="train" data-text="train/img_010 image is byte-identical to 1 other sample(s) in the same split (duplicate)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>L001</strong><strong>train/img_010</strong>
+<div class="card item finding" id="c4" data-badges="L001:WARNING" data-split="train" data-cls="" data-text="train/img_010 image is byte-identical to 1 other sample(s) in the same split (duplicate)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>L001</code> Identical image file</strong><strong class="sid">train/img_010</strong>
 <span>split train</span><span>score 1.00</span></div>
 <div class="msg">image is byte-identical to 1 other sample(s) in the same split (duplicate)</div>
 <div class="panels">
@@ -243,11 +639,11 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-R001">
-<h2>R001 &mdash; 2 suspicious findings</h2>
-<div class="card item finding" id="c5" data-badges="R001:WARNING" data-split="train" data-ratio="11.739" data-text="train/img_002 class 1 area fraction 99.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>R001</strong><strong>train/img_002</strong>
-<span>split train</span><span>score 1.00</span></div>
+<h3>R001 &middot; Unusual object size for this dataset &mdash; 2 suspicious findings</h3>
+<div class="card item finding" id="c5" data-badges="R001:WARNING" data-split="train" data-cls="1" data-ratio="11.739" data-text="train/img_002 class 1 area fraction 99.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>R001</code> Unusual object size for this dataset</strong><strong class="sid">train/img_002</strong>
+<span>split train</span><span>class 1</span><span>score 1.00</span></div>
 <div class="msg">class 1 area fraction 99.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)</div>
 <div class="why">why flagged: class 1 area fraction 99.8%; dataset median 10.9%, normal range 5.7%–19.8% (of this class) – extreme relative to this dataset</div><div class="panels">
 <figure class="panel">
@@ -263,10 +659,10 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 <figcaption>overlay</figcaption>
 </figure>
 </div></div>
-<div class="card item finding" id="c6" data-badges="R001:WARNING" data-split="train" data-ratio="2.690" data-text="train/img_005 class 1 area fraction 1.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>R001</strong><strong>train/img_005</strong>
-<span>split train</span><span>score 1.00</span></div>
+<div class="card item finding" id="c6" data-badges="R001:WARNING" data-split="train" data-cls="1" data-ratio="2.690" data-text="train/img_005 class 1 area fraction 1.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>R001</code> Unusual object size for this dataset</strong><strong class="sid">train/img_005</strong>
+<span>split train</span><span>class 1</span><span>score 1.00</span></div>
 <div class="msg">class 1 area fraction 1.8% is extreme relative to this dataset (median 10.9% in this class, normal range 5.7%-19.8%) (unusual for this dataset)</div>
 <div class="why">why flagged: class 1 area fraction 1.8%; dataset median 10.9%, normal range 5.7%–19.8% (of this class) – extreme relative to this dataset</div><div class="panels">
 <figure class="panel">
@@ -284,11 +680,11 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-R002">
-<h2>R002 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c7" data-badges="R002:WARNING" data-split="train" data-ratio="3.221" data-text="train/img_006 class 1 centroid x 0.16 is extreme relative to this dataset (median 0.50 in this class, normal range 0.39-0.60) (unusual for this dataset)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>R002</strong><strong>train/img_006</strong>
-<span>split train</span><span>score 1.00</span></div>
+<h3>R002 &middot; Unusual object position for this dataset &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c7" data-badges="R002:WARNING" data-split="train" data-cls="1" data-ratio="3.221" data-text="train/img_006 class 1 centroid x 0.16 is extreme relative to this dataset (median 0.50 in this class, normal range 0.39-0.60) (unusual for this dataset)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>R002</code> Unusual object position for this dataset</strong><strong class="sid">train/img_006</strong>
+<span>split train</span><span>class 1</span><span>score 1.00</span></div>
 <div class="msg">class 1 centroid x 0.16 is extreme relative to this dataset (median 0.50 in this class, normal range 0.39-0.60) (unusual for this dataset)</div>
 <div class="why">why flagged: class 1 centroid x 0.16; dataset median 0.50, normal range 0.39–0.60 (of this class) – extreme relative to this dataset</div><div class="panels">
 <figure class="panel">
@@ -306,11 +702,11 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-R004">
-<h2>R004 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c8" data-badges="R004:WARNING" data-split="train" data-ratio="3.550" data-text="train/img_005 class 1 object count 12 is extreme relative to this dataset (median 1 in this class, normal range 1-2) (unusual for this dataset)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>R004</strong><strong>train/img_005</strong>
-<span>split train</span><span>score 1.00</span></div>
+<h3>R004 &middot; Unusual number of objects for this dataset &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c8" data-badges="R004:WARNING" data-split="train" data-cls="1" data-ratio="3.550" data-text="train/img_005 class 1 object count 12 is extreme relative to this dataset (median 1 in this class, normal range 1-2) (unusual for this dataset)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>R004</code> Unusual number of objects for this dataset</strong><strong class="sid">train/img_005</strong>
+<span>split train</span><span>class 1</span><span>score 1.00</span></div>
 <div class="msg">class 1 object count 12 is extreme relative to this dataset (median 1 in this class, normal range 1-2) (unusual for this dataset)</div>
 <div class="why">why flagged: class 1 object count 12; dataset median 1, normal range 1–2 (of this class) – extreme relative to this dataset</div><div class="panels">
 <figure class="panel">
@@ -328,10 +724,10 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-S001">
-<h2>S001 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c9" data-badges="S001:ERROR" data-split="train" data-text="train/img_008 image has no matching mask file (suspicious)">
-<div class="head"><span class="badge ERROR">ERROR</span>
-<strong>S001</strong><strong>train/img_008</strong>
+<h3>S001 &middot; Image without a mask &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c9" data-badges="S001:ERROR" data-split="train" data-cls="" data-text="train/img_008 image has no matching mask file (suspicious)">
+<div class="head"><span class="badge ERROR">✖ ERROR</span>
+<strong><code>S001</code> Image without a mask</strong><strong class="sid">train/img_008</strong>
 <span>split train</span><span>score 1.00</span></div>
 <div class="msg">image has no matching mask file (suspicious)</div>
 <div class="panels">
@@ -350,10 +746,10 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-S003">
-<h2>S003 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c10" data-badges="S003:ERROR" data-split="train" data-text="train/img_007 image is 128x128 but mask is 64x64 (suspicious size mismatch)">
-<div class="head"><span class="badge ERROR">ERROR</span>
-<strong>S003</strong><strong>train/img_007</strong>
+<h3>S003 &middot; Image and mask sizes differ &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c10" data-badges="S003:ERROR" data-split="train" data-cls="" data-text="train/img_007 image is 128x128 but mask is 64x64 (suspicious size mismatch)">
+<div class="head"><span class="badge ERROR">✖ ERROR</span>
+<strong><code>S003</code> Image and mask sizes differ</strong><strong class="sid">train/img_007</strong>
 <span>split train</span><span>score 1.00</span></div>
 <div class="msg">image is 128x128 but mask is 64x64 (suspicious size mismatch)</div>
 <div class="panels">
@@ -372,10 +768,10 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-T001">
-<h2>T001 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c11" data-badges="T001:WARNING" data-split="train" data-text="train/img_001 mask has no foreground pixels (only background/ignore); suspicious unless negative samples are intentional (allow_empty_masks)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>T001</strong><strong>train/img_001</strong>
+<h3>T001 &middot; Empty mask &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c11" data-badges="T001:WARNING" data-split="train" data-cls="" data-text="train/img_001 mask has no foreground pixels (only background/ignore); suspicious unless negative samples are intentional (allow_empty_masks)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>T001</code> Empty mask</strong><strong class="sid">train/img_001</strong>
 <span>split train</span><span>score 1.00</span></div>
 <div class="msg">mask has no foreground pixels (only background/ignore); suspicious unless negative samples are intentional (allow_empty_masks)</div>
 <div class="panels">
@@ -394,10 +790,10 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </div></div>
 </section>
 <section id="check-T006">
-<h2>T006 &mdash; 1 suspicious findings</h2>
-<div class="card item finding" id="c12" data-badges="T006:WARNING" data-split="train" data-text="train/img_002 mask covers 99.8% of the image; suspicious (is the background missing?)">
-<div class="head"><span class="badge WARNING">WARNING</span>
-<strong>T006</strong><strong>train/img_002</strong>
+<h3>T006 &middot; Mask covers (almost) the whole image &mdash; 1 suspicious findings</h3>
+<div class="card item finding" id="c12" data-badges="T006:WARNING" data-split="train" data-cls="" data-text="train/img_002 mask covers 99.8% of the image; suspicious (is the background missing?)">
+<div class="head"><span class="badge WARNING">▲ WARNING</span>
+<strong><code>T006</code> Mask covers (almost) the whole image</strong><strong class="sid">train/img_002</strong>
 <span>split train</span><span>score 0.98</span></div>
 <div class="msg">mask covers 99.8% of the image; suspicious (is the background missing?)</div>
 <div class="why">why flagged: covers 99.8% of the image (threshold 95%, WARNING from 99%)</div><div class="panels">
@@ -415,11 +811,44 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </figure>
 </div></div>
 </section>
+</section>
+
+<section id="normal" class="info-panel">
+<h2>What is normal in this dataset <span class="info-badge">Information, not a warning</span></h2>
+<p class="note">The relative checks compare every mask with these values. Median: the middle value. Normal range: median plus or minus k typical deviations (MAD: median absolute deviation, a typical-deviation measure that one odd mask cannot distort).</p>
+<p class="note">
+Statistics computed from this dataset (55 usable samples).
+Relative checks flag a mask that is further than k = 3.5 robust deviations from the median
+(balanced sensitivity, k set by: default).
+</p>
+<div class="scroll">
+<table class="normal">
+<tr><th>measure</th><th>class</th><th class="num">samples</th><th class="num">median</th><th class="num">normal range</th><th>stats of</th><th>what it means</th></tr>
+<tr><td>area fraction</td><td>1</td><td class="num">54</td><td class="num">10.9%</td><td class="num">5.7%–19.8%</td><td>class</td><td class="note">How much of the image the class covers.</td></tr>
+<tr><td>centroid x</td><td>1</td><td class="num">54</td><td class="num">0.50</td><td class="num">0.39–0.60</td><td>class</td><td class="note">Where the class sits from left (0) to right (1).</td></tr>
+<tr><td>centroid y</td><td>1</td><td class="num">54</td><td class="num">0.50</td><td class="num">0.39–0.60</td><td>class</td><td class="note">Where the class sits from top (0) to bottom (1).</td></tr>
+<tr><td>solidity</td><td>1</td><td class="num">54</td><td class="num">0.98</td><td class="num">0.88–1.00</td><td>class</td><td class="note">How filled-in the largest part is (1 = no dents; low = C-shaped or concave).</td></tr>
+<tr><td>elongation</td><td>1</td><td class="num">54</td><td class="num">1.14</td><td class="num">0.57–2.30</td><td>class</td><td class="note">How stretched the largest part is (1 = round or square).</td></tr>
+<tr><td>object count</td><td>1</td><td class="num">54</td><td class="num">1</td><td class="num">1–2</td><td>class</td><td class="note">How many separate parts the class has.</td></tr>
+<tr><td>small-hole share</td><td>1</td><td class="num">54</td><td class="num">0.0001%</td><td class="num">0.0000%–0.0002%</td><td>class</td><td class="note">Share of the class area taken by small holes.</td></tr>
+<tr><td>speckle count</td><td>1</td><td class="num">54</td><td class="num">0</td><td class="num">0–1</td><td>class</td><td class="note">How many tiny blobs the class has.</td></tr>
+</table>
+</div>
+<h3>Dataset profile</h3>
+<p class="note">Facts about the dataset, not mask-quality findings (border contact and image size are not counted as suspicious; <code>--include-profile-checks</code> turns G004/T003 back on).</p>
+<ul id="profile">
+<li>3.6% of the masks touch the image border (2 of 55).</li>
+<li>Resolution: 2 distinct size(s) over 55 images; median 128x128, 0.00-0.02 MP; 1 size outlier(s).</li>
+</ul>
+</section>
+
 <section id="pairs">
-<h2>Duplicate pairs (L003) &mdash; 1 pairs shown, one card per pair</h2>
-<div class="card item finding pair-card" id="c13" data-badges="L003:ERROR" data-split="train val" data-text="train/img_011 val/img_050 near-identical image pair: val/img_050 in another split (possible leakage) (phash hamming 0, dhash 0) (suspicious)">
+<h2>Duplicates and leakage (L003) &mdash; 1 pairs shown, one card per pair</h2>
+<div class="alert" id="leak-alert"><span class="badge ERROR">✖ ERROR</span> Leakage: 1 pair(s) across splits. A copy of a training image in validation or test makes evaluation scores look better than they are.</div>
+<p class="note">near-identical: the two images differ only by resizing, re-encoding or a small brightness change. similar: they match more loosely and may be different photos of the same scene.</p>
+<p class="note">2 sample(s) have a byte-identical copy (L001); see the L001 examples above.</p><div class="card item finding pair-card" id="c13" data-badges="L003:ERROR" data-split="train val" data-text="train/img_011 val/img_050 near-identical image pair: val/img_050 in another split (possible leakage) (phash hamming 0, dhash 0) (suspicious)">
 <div class="head">
-<span class="badge ERROR">L003 ERROR near-identical</span><strong>train/img_011</strong><span>+ val/img_050</span>
+<span class="badge ERROR">✖ L003 ERROR near-identical</span><strong class="sid">train/img_011</strong><span class="sid">+ val/img_050</span>
 <span>split train / val</span><span>score 1.00</span></div>
 <div class="msg">near-identical image pair: val/img_050 in another split (possible leakage) (pHash Hamming 0, dHash 0) (suspicious)</div>
 <div class="pairinfo note">pHash distance 0, dHash distance 0</div>
@@ -446,7 +875,14 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 </figure>
 </div></div>
 </section>
+
+<footer id="footer">
+<h2>Reproduce and adjust</h2>
+<p><strong>Command</strong></p>
+<pre><code id="command">seglint demo  (then: seglint check data --report r.html)</code></pre>
+<p>To change a threshold, put its key in seglint.toml (for example [thresholds] small_hole_warn_area_frac = 0.004) and run the command again. seglint check --explain-config prints every value and where it comes from; seglint calibrate proposes values for your data.</p>
 <details id="provenance"><summary>Config provenance (48 values: value &rarr; source)</summary>
+<div class="scroll">
 <table>
 <tr><th>key</th><th>value</th><th>source</th></tr>
 <tr><td>ignore_index</td><td>255</td><td>default</td></tr>
@@ -498,20 +934,91 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
 <tr><td>thresholds.min_relative_samples</td><td>50</td><td>default</td></tr>
 <tr><td>thresholds.majority_warn_fraction</td><td>0.2</td><td>default</td></tr>
 </table>
+</div>
 </details>
 <p class="note" id="clean-checks">Checks that ran with 0 findings: L002: 0 findings, L004: 0 findings, R003: 0 findings, S002: 0 findings, S005: 0 findings, S006: 0 findings, S007: 0 findings, S008: 0 findings, T002: 0 findings, T004: 0 findings, T005: 0 findings</p>
+<p class="note" id="limits"><strong>Limits.</strong> seglint judges masks without looking at the image content. It cannot catch errors that are visible only against the image: a shifted or slightly too large mask, a coarse polygon, or the mask of another image. A clean report is not proof of correct masks.</p>
+</footer>
 </main>
 <script>
 (function () {
+  function byId(x) { return document.getElementById(x); }
+  // check table: a row (or its ?) opens the plain-language description
+  Array.prototype.forEach.call(document.querySelectorAll(".check-row"), function (row) {
+    var det = byId(row.dataset.detail);
+    if (!det) return;
+    var btn = row.querySelector(".q");
+    function toggle() {
+      det.hidden = !det.hidden;
+      if (btn) btn.setAttribute("aria-expanded", det.hidden ? "false" : "true");
+    }
+    row.addEventListener("click", function (e) { if (!e.target.closest("a")) toggle(); });
+    row.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+  });
   var items = Array.prototype.slice.call(document.querySelectorAll(".item"));
   var findings = items.filter(function (el) { return el.classList.contains("finding"); });
-  var fc = document.getElementById("f-check"), fs = document.getElementById("f-sev"),
-      fp = document.getElementById("f-split"), ft = document.getElementById("f-text"),
-      cnt = document.getElementById("f-count"), fr = document.getElementById("f-ratio");
+  var fc = byId("f-check"), fs = byId("f-sev"), fp = byId("f-split"), fk = byId("f-class"),
+      ft = byId("f-text"), cnt = byId("f-count"), fr = byId("f-ratio");
+  var table = byId("findings-table"), body = byId("f-rows"), more = byId("f-more");
+  var blob = JSON.parse(byId("findings-data").textContent);
+  var data = blob.rows.map(function (a) {
+    var r = {};
+    blob.fields.forEach(function (f, k) { r[f] = a[k]; });
+    r.n = blob.names[r.c] || r.c;
+    return r;
+  });
+  var ICON = {ERROR: "✖", WARNING: "▲", INFO: "●"};
+  var PAGE = 100, limit = PAGE, matched = [];
+  function fill(tpl, values) {
+    return tpl.replace(/\{(\w+)\}/g, function (m, k) { return values[k]; });
+  }
+  function cell(tr, text) {
+    var td = document.createElement("td");
+    td.textContent = text;
+    tr.appendChild(td);
+    return td;
+  }
+  function draw() {
+    body.textContent = "";
+    var n = Math.min(limit, matched.length), frag = document.createDocumentFragment();
+    for (var k = 0; k < n; k++) {
+      var r = matched[k], tr = document.createElement("tr"), td = cell(tr, ""),
+          b = document.createElement("span");
+      b.className = "badge " + r.s;
+      b.textContent = ICON[r.s] + " " + r.s;
+      td.appendChild(b);
+      cell(tr, r.c + " · " + r.n);
+      cell(tr, r.b ? r.id + " + " + r.b : r.id).className = "sid";
+      cell(tr, r.sp || "-");
+      cell(tr, r.cl || "-");
+      td = cell(tr, r.m);
+      if (r.w) {
+        var w = document.createElement("div");
+        w.className = "why";
+        w.textContent = r.w;
+        td.appendChild(w);
+      }
+      td = cell(tr, "");
+      if (r.a) {
+        var a = document.createElement("a");
+        a.setAttribute("href", "#" + r.a);
+        a.textContent = table.dataset.view;
+        td.appendChild(a);
+      }
+      frag.appendChild(tr);
+    }
+    body.appendChild(frag);
+    byId("f-rows-count").textContent = fill(table.dataset.count, {shown: matched.length, total: data.length});
+    var left = matched.length - n;
+    more.hidden = left <= 0;
+    more.textContent = fill(table.dataset.more, {n: Math.min(PAGE, left)});
+  }
   function apply() {
-    var c = fc.value, s = fs.value, p = fp.value, t = ft.value.trim().toLowerCase(), shown = 0,
-        tr = fr ? parseFloat(fr.value) : 1;
-    if (fr) document.getElementById("f-ratio-v").textContent = tr.toFixed(1);
+    var c = fc.value, s = fs.value, p = fp.value, cl = fk.value,
+        t = ft.value.trim().toLowerCase(), shown = 0, tr = fr ? parseFloat(fr.value) : 1;
+    if (fr) byId("f-ratio-v").textContent = tr.toFixed(1);
     items.forEach(function (el) {
       var badges = (el.dataset.badges || "").split(" "), hit = false;
       for (var k = 0; k < badges.length; k++) {
@@ -520,13 +1027,23 @@ Relative checks flag a mask that is further than k = 3.5 robust deviations from 
       }
       var ok = hit && (!el.dataset.ratio || parseFloat(el.dataset.ratio) >= tr) &&
                (!p || (" " + el.dataset.split + " ").indexOf(" " + p + " ") >= 0) &&
+               (!cl || el.dataset.cls === cl) &&
                (!t || el.dataset.text.indexOf(t) >= 0);
       el.classList.toggle("hidden", !ok);
       if (ok && el.classList.contains("finding")) shown++;
     });
     cnt.textContent = shown + " of " + findings.length + " examples shown";
+    matched = data.filter(function (r) {
+      return (!c || r.c === c) && (!s || r.s === s) && (!cl || r.cl === cl) &&
+             (r.r === null || r.r >= tr) &&
+             (!p || (" " + r.sp + " ").indexOf(" " + p + " ") >= 0) &&
+             (!t || (r.id + " " + r.b + " " + r.m + " " + r.w).toLowerCase().indexOf(t) >= 0);
+    });
+    limit = PAGE;
+    draw();
   }
-  [fc, fs, fp].forEach(function (e) { e.addEventListener("change", apply); });
+  more.addEventListener("click", function () { limit += PAGE; draw(); });
+  [fc, fs, fp, fk].forEach(function (e) { e.addEventListener("change", apply); });
   ft.addEventListener("input", apply);
   if (fr) fr.addEventListener("input", apply);
   apply();

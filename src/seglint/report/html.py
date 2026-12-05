@@ -10,6 +10,7 @@ import base64
 import datetime as _dt
 import hashlib
 import io
+import json
 import math
 import re
 from collections import Counter, defaultdict
@@ -23,8 +24,10 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image
 
 from seglint import __version__
+from seglint.checks.base import profile_check_ids
+from seglint.checks.catalog import CHECK_INFO, KIND_LABELS, check_name
 from seglint.checks.relative import _fmt as fmt_measure
-from seglint.config import Config
+from seglint.config import SENSITIVITY_K, Config, effective_values
 from seglint.hashing import apply_dihedral
 from seglint.loaders.coco import rasterize
 from seglint.loaders.png_masks import load_mask
@@ -32,7 +35,8 @@ from seglint.models import Issue, Sample, Severity
 from seglint.pipeline import PipelineResult
 from seglint.profile import profile_lines
 from seglint.relative import MEASURES
-from seglint.review import absolute_counts
+from seglint.report.text import MEASURE_MEANING, TEXT, source_label
+from seglint.review import absolute_counts, is_absolute, suspicion_scores
 
 THUMB = 256  # long side, pixels
 JPEG_QUALITY = 80
@@ -474,6 +478,7 @@ def normal_view(dn: dict | None) -> dict | None:
             rows.append(
                 {
                     "label": m["label"],
+                    "meaning": MEASURE_MEANING.get(name, ""),
                     "class": c,
                     "n": st["n"],
                     "median": fmt_measure(name, st["median"]),
@@ -552,6 +557,276 @@ def export_examples(
     return written
 
 
+# --- overview views (presentation only: counts are taken from the findings as they are) -----
+
+HYGIENE_IDS = {"L001", "L002", "L003"}  # duplicates: dataset hygiene, shown in their own section
+SEVERITY_ICON = {"ERROR": "✖", "WARNING": "▲", "INFO": "●", "CLEAN": "✔"}
+
+
+def issue_class(i: Issue) -> str | None:
+    c = i.data.get("cls", i.data.get("class"))
+    return None if c is None else str(c)
+
+
+def issue_sample_ids(i: Issue) -> list[str]:
+    """The sample(s) a finding is about: one, or both samples of a duplicate pair."""
+    return [i.sample_id, str(i.data["sample_b"])] if is_pair(i) else [i.sample_id]
+
+
+def _pct_of(part: int, whole: int) -> str:
+    return f"{100 * part / whole:.1f}%" if whole else "0%"
+
+
+def overview_view(result: PipelineResult) -> dict:
+    """Samples by their most severe finding. Findings about a split or the whole dataset (T002,
+    T004, R000: ids that are not scanned samples) are counted apart."""
+    ids = {s.id for s in result.samples}
+    worst: dict[str, int] = {}
+    dataset_level = 0
+    for i in result.issues:
+        hit = [s for s in issue_sample_ids(i) if s in ids]
+        if not hit:
+            dataset_level += 1
+        for s in hit:
+            worst[s] = max(worst.get(s, -1), int(i.severity))
+    n = len(ids)
+    n_err = sum(1 for v in worst.values() if v == Severity.ERROR)
+    n_warn = sum(1 for v in worst.values() if v == Severity.WARNING)
+    n_info = sum(1 for v in worst.values() if v == Severity.INFO)
+    flagged = len(worst)
+    segments = [
+        {"key": "ERROR", "label": TEXT["overview_error"], "n": n_err,
+         "icon": SEVERITY_ICON["ERROR"]},
+        {"key": "WARNING", "label": TEXT["overview_warning"], "n": n_warn,
+         "icon": SEVERITY_ICON["WARNING"]},
+        {"key": "INFO", "label": TEXT["overview_info"], "n": n_info, "icon": SEVERITY_ICON["INFO"]},
+        {"key": "CLEAN", "label": TEXT["overview_clean"], "n": n - flagged,
+         "icon": SEVERITY_ICON["CLEAN"]},
+    ]  # fmt: skip
+    for s in segments:
+        s["pct"] = _pct_of(s["n"], n)
+        s["width"] = f"{100 * s['n'] / n:.3f}" if n else "0"
+    return {
+        "n": n,
+        "flagged": flagged,
+        "pct": _pct_of(flagged, n),
+        "clean": n - flagged,
+        "segments": segments,
+        "dataset_level": dataset_level,
+    }
+
+
+def _samples_of(issues: Sequence[Issue], ids: set[str]) -> set[str]:
+    return {s for i in issues for s in issue_sample_ids(i) if s in ids}
+
+
+def _pairs_of(issues: Sequence[Issue]) -> set[tuple[str, str]]:
+    return {pair_key(i) for i in issues if is_pair(i)}
+
+
+def start_view(result: PipelineResult, budget: dict | None) -> dict:
+    """The "Where to start" box: at most three plain sentences, most urgent first, and
+    the two groups (definite defects / to review), using the budget classes of review.py."""
+    ids = {s.id for s in result.samples}
+    profile = profile_check_ids()
+    issues = result.issues
+    leak_pairs = _pairs_of([i for i in issues if i.check_id == "L003"])
+    leak_files = {
+        i.sample_id for i in issues if i.check_id == "L001" and i.severity == Severity.ERROR
+    }
+    in_split = _pairs_of([i for i in issues if i.check_id == "L002"]) | {
+        i.sample_id for i in issues if i.check_id == "L001" and i.severity != Severity.ERROR
+    }
+    definite = [i for i in issues if is_absolute(i)]
+    uncertain = [
+        i
+        for i in issues
+        if not is_absolute(i)
+        and i.check_id not in HYGIENE_IDS
+        and i.check_id not in profile
+        and i.check_id != "R000"
+    ]
+    kinds = absolute_counts(issues)
+    items: list[dict] = []
+    if leak_pairs or leak_files:
+        n = len(leak_pairs) + len(leak_files)
+        items.append({"level": "ERROR", "text": TEXT["start_leak"].format(n=n), "link": "pairs"})
+    if definite:
+        k_txt = ", ".join(f"{a['samples']} {a['label']} ({a['check']})" for a in kinds)
+        n = len(_samples_of(definite, ids))
+        worst = "ERROR" if any(i.severity == Severity.ERROR for i in definite) else "WARNING"
+        items.append(
+            {
+                "level": worst,
+                "text": TEXT["start_definite"].format(n=n, kinds=k_txt),
+                "link": "absolute-list" if budget and budget.get("absolute_rows") else "findings",
+            }
+        )
+    n_unc = len(_samples_of(uncertain, ids))
+    if n_unc:
+        if budget and budget.get("budget"):
+            txt = TEXT["start_uncertain_budget"].format(n=n_unc, budget=budget["budget"])
+            link = "budget"
+        else:
+            txt, link = TEXT["start_uncertain"].format(n=n_unc), "findings"
+        items.append({"level": "WARNING", "text": txt, "link": link})
+    if in_split:
+        txt = TEXT["start_hygiene"].format(n=len(in_split))
+        items.append({"level": "INFO", "text": txt, "link": "pairs"})
+    if not issues:
+        items.append({"level": "CLEAN", "text": TEXT["start_clean"], "link": None})
+    by_check: dict[str, set[str]] = defaultdict(set)
+    for i in uncertain:
+        by_check[i.check_id].update(s for s in issue_sample_ids(i) if s in ids)
+    unc_groups = [
+        {"check": c, "name": check_name(c), "samples": len(v)}
+        for c, v in sorted(by_check.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+        if v
+    ]
+    def_groups = [{**a, "name": check_name(a["check"])} for a in kinds]
+    return {
+        "items": items[:3],
+        "definite": def_groups,
+        "n_definite": len(_samples_of(definite, ids)),
+        "uncertain": unc_groups,
+        "n_uncertain": n_unc,
+    }
+
+
+def _fmt_value(v: object) -> str:
+    if v is None or v == "" or v == {} or v == []:
+        return "not set"
+    if isinstance(v, float):
+        return f"{v:g}"
+    return str(v)
+
+
+def check_rows(
+    result: PipelineResult,
+    cfg: Config,
+    checks_run: Collection[str],
+    shown_by_check: Counter[str],
+    pair_checks: Collection[str],
+) -> list[dict]:
+    """One row per check that ran or reported: counts, thresholds with their source, details."""
+    eff = {k: (v, src) for k, v, src in effective_values(cfg)}
+    per_class_keys = {k for over in cfg.thresholds.per_class.values() for k in over}
+    counts: Counter[str] = Counter(i.check_id for i in result.issues)
+    sev: dict[str, Counter[str]] = defaultdict(Counter)
+    samples: dict[str, set[str]] = defaultdict(set)
+    for i in result.issues:
+        sev[i.check_id][i.severity.name] += 1
+        samples[i.check_id].update(issue_sample_ids(i))
+    order = {cid: n for n, cid in enumerate(CHECK_INFO)}
+    rows = []
+    for cid in sorted(set(checks_run) | set(counts), key=lambda c: (order.get(c, 999), c)):
+        info = CHECK_INFO.get(cid)
+        thresholds = []
+        for key in info.settings if info else ():
+            if key not in eff:
+                continue
+            v, src = eff[key]
+            short = key.removeprefix("thresholds.")
+            thresholds.append(
+                {
+                    "key": short,
+                    "value": _fmt_value(v),
+                    "source": source_label(src),
+                    "per_class": short in per_class_keys,
+                }
+            )
+        rows.append(
+            {
+                "id": cid,
+                "info": info,
+                "kind": KIND_LABELS.get(info.kind, info.kind) if info else "",
+                "total": counts[cid],
+                "samples": len(samples[cid]),
+                "severities": {s: sev[cid][s] for s in ("ERROR", "WARNING", "INFO") if sev[cid][s]},
+                "shown": shown_by_check[cid],
+                "thresholds": thresholds,
+                "anchor": "pairs" if cid in pair_checks else f"check-{cid}",
+                "has_section": counts[cid] > 0,
+            }
+        )
+    return rows
+
+
+def findings_rows(result: PipelineResult, anchors: dict[int, str]) -> list[dict]:
+    """Every finding as a compact row for the filterable list (rendered by the page script).
+    Order: severity, then suspicion (percentile rank of the score within its check over the
+    scanned samples, review.suspicion_scores), then score."""
+    pct = suspicion_scores([s.id for s in result.samples], list(result.issues))
+
+    def key(i: Issue):
+        return (-int(i.severity), -pct.get(i.sample_id, {}).get(i.check_id, 0.0), -i.score,
+                i.sample_id, i.check_id)  # fmt: skip
+
+    rows = []
+    for i in sorted(result.issues, key=key):
+        splits = [i.split] if i.split else []
+        if is_pair(i) and i.data.get("split_b"):
+            splits.append(str(i.data["split_b"]))
+        ratio = finding_ratio(i)
+        # the message of a relative finding already states value, median and normal range
+        relative = "median" in i.data and "measure" in i.data
+        rows.append(
+            {
+                "s": i.severity.name,
+                "c": i.check_id,
+                "id": i.sample_id,
+                "b": str(i.data["sample_b"]) if is_pair(i) else "",
+                "sp": " ".join(splits),
+                "cl": issue_class(i) or "",
+                "m": i.message,
+                "w": "" if relative else (why_sentence(i) or ""),
+                "a": anchors.get(id(i), ""),
+                "r": None if ratio is None else round(ratio, 3),
+            }
+        )
+    return rows
+
+
+ROW_FIELDS = ("s", "c", "id", "b", "sp", "cl", "m", "w", "a", "r")
+
+
+def findings_payload(rows: list[dict]) -> dict:
+    """The rows as arrays (field names once, check names once): a 10 000-sample report carries
+    thousands of rows, and repeating keys and names would double the list's size."""
+    return {
+        "fields": list(ROW_FIELDS),
+        "names": {c: check_name(c) for c in sorted({r["c"] for r in rows})},
+        "rows": [[r[f] for f in ROW_FIELDS] for r in rows],
+    }
+
+
+def _json_for_script(data: object) -> str:
+    """JSON that is safe inside <script type="application/json"> (no '</script>' break-out)."""
+    return (
+        json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+
+
+def duplicates_view(result: PipelineResult) -> dict:
+    l003 = [i for i in result.issues if i.check_id == "L003"]
+    return {
+        "leak_pairs": len(_pairs_of(l003)),
+        "l001": len({i.sample_id for i in result.issues if i.check_id == "L001"}),
+    }
+
+
+def default_command(dataset: str, preset: str | None, budget: int | None) -> str:
+    cmd = f"seglint check {dataset}"
+    if preset and preset != "balanced":
+        cmd += f" --sensitivity {preset}"
+    if budget:
+        cmd += f" --budget {budget}"
+    return cmd + " --report report.html"
+
+
 # --- HTML ----------------------------------------------------------------------------------
 
 
@@ -583,6 +858,7 @@ def render_report(
     provenance: Sequence[tuple[str, object, str]] | None = None,
     skipped_junk: int = 0,
     warnings: Sequence[dict] = (),
+    command: str | None = None,
 ) -> tuple[str, dict[str, int]]:
     """Return (html, info).
 
@@ -590,6 +866,7 @@ def render_report(
     checks_run: ids of the checks that ran; those without findings are listed at the bottom.
     dataset_normal / budget / provenance: the JSON blocks of the same names (see review.py and
     config.effective_values); each adds a section to the report when given.
+    command: the command line shown in the footer (default: rebuilt from the settings).
     """
     samples = {s.id: s for s in result.samples}
     lut = _lut(cfg)
@@ -645,6 +922,7 @@ def render_report(
         sev_by_check[i.check_id][i.severity.name] += 1
     sections = []
     shown_by_check: Counter[str] = Counter()
+    anchors: dict[int, str] = {}  # id(issue) -> anchor of its example card
     n_cards = 0
     for cid, items in per_check.items():
         cards = []
@@ -654,10 +932,13 @@ def render_report(
                 continue
             uris, cost = panels_for(i.sample_id)
             spent += cost
+            anchors[id(i)] = f"c{n_cards}"
             cards.append(
                 {
                     "issue": i,
                     "anchor": f"c{n_cards}",
+                    "name": check_name(cid),
+                    "cls": issue_class(i) or "",
                     "panels": uris,
                     "why": why_sentence(i),
                     "ratio": finding_ratio(i),
@@ -668,6 +949,7 @@ def render_report(
         sections.append(
             {
                 "id": cid,
+                "name": check_name(cid),
                 "total": counts[cid],
                 "shown": len(cards),
                 "severities": dict(sev_by_check[cid]),
@@ -683,6 +965,8 @@ def render_report(
         spent += cost
         for c in g.checks:
             shown_by_check[c] += 1
+        for i in g.issues:
+            anchors[id(i)] = f"c{n_cards}"
         pair_cards.append({"group": g, "anchor": f"c{n_cards}", "panels": uris})
         n_cards += 1
     n_pairs = len(pair_cards)
@@ -752,7 +1036,25 @@ def render_report(
         lstrip_blocks=True,
     )
     clean = sorted({c for c in checks_run if counts[c] == 0})
+    normal = normal_view(dataset_normal)
+    k = cfg.thresholds.relative_k
+    preset = (normal or {}).get("preset") or {v: n for n, v in SENSITIVITY_K.items()}.get(k)
+    budget_n = (budget or {}).get("budget") or (dataset_normal or {}).get("budget")
+    frows = findings_rows(result, anchors)
+    classes = sorted({r["cl"] for r in frows if r["cl"]}, key=lambda c: (len(c), c))
     html = env.get_template("report.html.j2").render(
+        t=TEXT,
+        icons=SEVERITY_ICON,
+        check_name=check_name,
+        meta={"preset": preset, "k": _fmt_value(float(k)), "budget": budget_n},
+        overview=overview_view(result),
+        start=start_view(result, budget),
+        check_rows=check_rows(result, cfg, checks_run, shown_by_check, pair_checks),
+        findings_json=_json_for_script(findings_payload(frows)),
+        n_findings=len(frows),
+        classes=classes,
+        dup=duplicates_view(result),
+        command=command or default_command(dataset_label_text, preset, budget_n),
         version=__version__,
         dataset=dataset_label_text,
         date=_dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -775,7 +1077,7 @@ def render_report(
         max_examples=max_examples,
         omitted=omitted,
         clean_checks=clean,
-        normal=normal_view(dataset_normal),
+        normal=normal,
         budget_view=budget_view,
         provenance=[(k, str(v), src) for k, v, src in (provenance or [])],
         slider_max=slider_max,
@@ -807,6 +1109,7 @@ def write_report(
     provenance: Sequence[tuple[str, object, str]] | None = None,
     skipped_junk: int = 0,
     warnings: Sequence[dict] = (),
+    command: str | None = None,
 ) -> dict[str, int]:
     html, info = render_report(
         result,
@@ -822,6 +1125,7 @@ def write_report(
         provenance,
         skipped_junk,
         warnings,
+        command,
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")

@@ -164,8 +164,29 @@ ConfigOpt = Annotated[Path | None, typer.Option("--config", help="seglint.toml p
 CocoOpt = Annotated[Path | None, typer.Option("--coco-json", help="COCO annotation file.")]
 
 
+def _command_text(ctx: typer.Context, full_paths: bool) -> str:
+    """The command as typed, rebuilt from the parsed options (defaults left out). Paths keep only
+    their last part unless `full_paths`, so the report does not reveal local folders."""
+    parts = ["seglint", ctx.info_name or "check"]
+    for p in ctx.command.params:
+        v = ctx.params.get(p.name)
+        if v is None or v == p.default or v is False:
+            continue
+        text = str(v)
+        if isinstance(v, Path) and not full_paths:
+            text = v.name or text
+        if " " in text:
+            text = f'"{text}"'
+        if getattr(p, "opts", None) and p.opts[0].startswith("-"):
+            parts.append(p.opts[0] if getattr(p, "is_flag", False) else f"{p.opts[0]} {text}")
+        else:
+            parts.append(text)
+    return " ".join(parts)
+
+
 @app.command()
 def check(
+    ctx: typer.Context,
     path: PathArg = None,
     fmt: FormatOpt = "png",
     images: ImagesOpt = None,
@@ -304,6 +325,7 @@ def check(
                 review_checks=_split_ids(review_checks),
                 review_limit=None if review_all else review_limit,
                 full_path=report_full_path,
+                command=_command_text(ctx, report_full_path),
             )
         except OSError as e:
             raise _fail(f"cannot write {report}: {e}") from e
@@ -477,7 +499,8 @@ def demo(
     write_report(res, run.cfg, dataset_label(data, None, False), report,
                  checks_run=run.check_ids, dataset_normal=normal,
                  provenance=effective_values(run.cfg), skipped_junk=run.skipped_junk,
-                 warnings=notices)  # fmt: skip
+                 warnings=notices,
+                 command="seglint demo  (then: seglint check data --report r.html)")  # fmt: skip
     data_json = build_report(res, run.cfg, str(data), run.layout, Severity.ERROR)
     data_json["dataset_normal"] = normal
     data_json["warnings"] = notices

@@ -3,91 +3,189 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>seglint report</title>
+<meta name="color-scheme" content="light dark">
+<title>{{ t.title }}: {{ dataset }}</title>
 <style>
-body{font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#f4f5f7;color:#1c1e21}
-header{background:#22303f;color:#fff;padding:14px 24px}
-header h1{margin:0 0 4px;font-size:20px}
-header .meta{opacity:.8;font-size:12px;word-break:break-all}
-main{padding:16px 24px;max-width:1200px;margin:auto}
-.counters span{display:inline-block;margin-right:14px;padding:2px 10px;border-radius:10px;color:#fff;font-weight:600}
-.ERROR{background:#c0392b}.WARNING{background:#d68910}.INFO{background:#2874a6}
-table{border-collapse:collapse;background:#fff;margin:8px 0 18px}
-th,td{border:1px solid #d5d8dc;padding:4px 10px;text-align:left;vertical-align:top}
-th{background:#eaecee}
-h2{margin:22px 0 4px;font-size:17px}
-.filters{position:sticky;top:0;z-index:5;background:#fff;border:1px solid #d5d8dc;padding:8px 12px;margin:12px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.filters label{font-size:12px}
-.filters input[type=search]{min-width:220px}
-.card{background:#fff;border:1px solid #d5d8dc;border-radius:4px;margin:8px 0;padding:8px 10px}
+:root{--bg:#f5f6f8;--fg:#1b1f24;--card:#fff;--muted:#57606a;--border:#d0d7de;--accent:#0b5cad;--head:#1f2937;--headfg:#fff;--soft:#eef1f4;--info:#eaf2fb;--infob:#1d5fbf;--alert:#fff4e5;--alertb:#8a4b00;--why:#0b4f8a;--below:#6e7781}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--card:#161b22;--muted:#9da7b3;--border:#30363d;--accent:#79b8ff;--head:#010409;--headfg:#e6edf3;--soft:#1c2128;--info:#0f2236;--infob:#79b8ff;--alert:#2b1d0a;--alertb:#f0b35a;--why:#9ecbff;--below:#8b949e}}
+*{box-sizing:border-box}
+body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+header{background:var(--head);color:var(--headfg);padding:16px 24px}
+header h1{margin:0 0 4px;font-size:21px}
+header .meta{font-size:13px;opacity:.85;word-break:break-word}
+main{padding:16px 24px 40px;max-width:1240px;margin:auto}
+h2{margin:30px 0 6px;font-size:19px}
+h3{margin:18px 0 6px;font-size:16px}
+a{color:var(--accent)}
+code{font:13px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace}
+.panel-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px 18px;margin:14px 0}
+.headline{font-size:20px;font-weight:650;margin:0 0 10px}
+.bar{display:flex;height:22px;border-radius:5px;overflow:hidden;border:1px solid var(--border);background:var(--soft)}
+.bar span{display:block;height:100%}
+.legend{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px}
+.legend .sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.ERROR{background:#b42318;color:#fff}.WARNING{background:#8a4b00;color:#fff}.INFO{background:#1d5fbf;color:#fff}.CLEAN{background:#1a7f37;color:#fff}
+.badge{display:inline-block;border-radius:4px;padding:0 7px;font-size:12px;font-weight:650;white-space:nowrap}
+.counters span{display:inline-block;margin-right:10px;padding:1px 9px;border-radius:10px;font-weight:600;font-size:13px}
+.note{font-size:13px;color:var(--muted)}
+.alert{background:var(--alert);border-left:5px solid var(--alertb);padding:10px 14px;border-radius:4px;margin:10px 0}
+.start{margin:6px 0;padding-left:0;list-style:none}
+.start li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--border)}
+.start li:last-child{border-bottom:0}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.groups ul{margin:4px 0;padding-left:20px}
+.scroll{overflow-x:auto;margin:8px 0 14px}
+table{border-collapse:collapse;background:var(--card);width:100%}
+th,td{border:1px solid var(--border);padding:5px 9px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:600;font-size:13px}
+td.num,th.num{text-align:right}
+.check-row{cursor:pointer}
+.check-row:hover,.check-row:focus{background:var(--soft);outline:none}
+.q{border:1px solid var(--border);background:var(--soft);color:var(--fg);border-radius:50%;width:22px;height:22px;font-weight:700;cursor:pointer;margin-left:6px;line-height:1}
+.detail-row td{background:var(--soft)}
+.detail-row dl{margin:2px 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 14px}
+.detail-row dt{font-weight:600}.detail-row dd{margin:0}
+.thr{display:block;white-space:nowrap}
+.filters{position:sticky;top:0;z-index:5;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin:10px 0;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.filters label{font-size:13px}
+.filters select,.filters input{font:inherit;font-size:13px;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 4px}
+.filters input[type=search]{min-width:200px}
+.sid{word-break:break-all}
+button.more{font:inherit;padding:5px 14px;border-radius:5px;border:1px solid var(--border);background:var(--soft);color:var(--fg);cursor:pointer}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;margin:8px 0;padding:8px 12px}
 .card .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:6px}
-.badge{color:#fff;border-radius:3px;padding:0 6px;font-size:12px;font-weight:600}
 .panels{display:flex;flex-wrap:wrap;gap:6px}
 .panels figure{margin:0}
-.panels figcaption{font-size:11px;color:#566573}
-.panels img{display:block;max-width:100%;height:auto;image-rendering:auto;background:#d5d8dc}
-.missing{width:256px;height:128px;background:#d5d8dc;display:flex;align-items:center;justify-content:center;color:#566573}
-.msg{color:#34495e}
+.panels figcaption{font-size:11px;color:var(--muted)}
+.panels img{display:block;max-width:100%;height:auto;background:var(--soft)}
+.missing{width:256px;height:128px;max-width:100%;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.msg{color:var(--fg)}
 .pairinfo{margin:2px 0 6px}
-.why{font-size:13px;color:#1b4f72;margin:2px 0 6px}
-.below{color:#7b7d7d;background:#f2f3f4}
-.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:12px;background:#aab7b8;color:#fff}
+.why{font-size:13px;color:var(--why);margin:2px 0 4px}
+.below{color:var(--below)}
+.tag{display:inline-block;border-radius:3px;padding:0 6px;font-size:12px;background:var(--soft);border:1px solid var(--border);color:var(--fg)}
+.info-panel{background:var(--info);border:1px solid var(--border);border-left:5px solid var(--infob);border-radius:6px;padding:12px 16px;margin:12px 0}
+.info-badge{display:inline-block;border:1px solid var(--infob);color:var(--infob);border-radius:10px;padding:0 9px;font-size:12px;font-weight:600;margin-left:8px;vertical-align:2px}
 details{margin:10px 0}
 summary{cursor:pointer;font-weight:600}
-.normal td.num{text-align:right}
+pre{background:var(--soft);border:1px solid var(--border);border-radius:5px;padding:8px 10px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+footer{border-top:1px solid var(--border);margin-top:34px;padding-top:6px}
 .hidden{display:none !important}
-.note{font-size:12px;color:#566573}
-a{color:#1a5276}
+@media (max-width:700px){main{padding:10px 10px 30px}header{padding:12px}.headline{font-size:17px}.filters{position:static}.filters input[type=search]{min-width:0;width:100%}}
+@media print{body{background:#fff;color:#000}header{background:#fff;color:#000;border-bottom:2px solid #000}.filters,button,.no-print{display:none !important}.detail-row{display:table-row !important}.card,.panel-box,tr{break-inside:avoid}a{color:#000}.scroll{overflow:visible}}
 </style>
+<noscript><style>.detail-row{display:table-row !important}.js-only{display:none !important}</style></noscript>
 </head>
 <body>
 <header>
-<h1>seglint report</h1>
-<div class="meta">dataset: {{ dataset }} &middot; {{ date }} &middot; seglint {{ version }}</div>
+<h1>{{ t.title }}</h1>
+<div class="meta">dataset: {{ dataset }} &middot; {{ date }} &middot; seglint {{ version }}
+&middot; {{ t.meta_samples.format(n=n_samples) }}
+&middot; {% if splits %}{{ t.meta_splits.format(splits=splits|join(", ")) }}{% else %}{{ t.meta_no_splits }}{% endif %} &middot; {% if meta.preset %}{{ t.meta_sensitivity.format(preset=meta.preset, k=meta.k) }}{% else %}{{ t.meta_k.format(k=meta.k) }}{% endif %} &middot; {% if meta.budget %}{{ t.meta_budget.format(budget=meta.budget) }}{% else %}{{ t.meta_no_budget }}{% endif %}</div>
 </header>
 <main>
-<p class="counters">
-{{ n_samples }} samples scanned, {{ n_issues }} suspicious findings:
-{% for name, n in sev.items() %}
-<span class="{{ name }}">{{ name }} {{ n }}</span>
-{% endfor %}
-</p>
-{% for w in warnings %}<p class="note warn" id="majority-warning"><strong>Warning:</strong> {{ w.message }}</p>
-{% endfor %}
-{% if absolute_kinds %}<p class="note" id="absolute-kinds">Absolute findings by kind (samples): {% for a in absolute_kinds %}{{ a.samples }} {{ a.label }} ({{ a.check }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
-{% if skipped_junk %}<p class="note" id="skipped-junk">{{ skipped_junk }} hidden/junk file(s) skipped (._*, .DS_Store, __MACOSX/, Thumbs.db, desktop.ini).</p>{% endif %}
-<p class="note">Findings are suspicious samples to look at, not confirmed errors. Relative findings mean "extreme relative to this dataset", not "error".</p>
 
-{% if normal %}
-<section id="normal">
-<h2>What is normal in this dataset</h2>
-<p class="note">
-{% if normal.frozen %}Judged against frozen calibration statistics ({{ normal.frozen }} reference samples), not against this dataset.
-{% else %}Statistics computed from this dataset ({{ normal.n_valid }} usable samples).
-{% endif %}
-Relative checks flag a mask that is further than k = {{ normal.k }} robust deviations from the median
-({% if normal.preset %}{{ normal.preset }} sensitivity, {% endif %}k set by: {{ normal.k_source }}).
-{% if normal.budget %}Budget: the {{ normal.budget }} most suspicious samples are listed below; thresholds stay as configured.{% endif %}
-</p>
-{% if normal.skipped %}
-<p class="note"><strong>Relative checks were skipped:</strong> {{ normal.skipped }}</p>
-{% elif normal.rows %}
-<table class="normal">
-<tr><th>measure</th><th>class</th><th>samples</th><th>median</th><th>normal range</th><th>stats of</th></tr>
-{% for r in normal.rows %}
-<tr><td>{{ r.label }}</td><td>{{ r.class }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.median }}</td><td class="num">{{ r.range }}</td><td>{{ r.source }}</td></tr>
-{% endfor %}
-</table>
-{% endif %}
-{% if normal.profile %}
-<h3>Dataset profile</h3>
-<p class="note">Facts about the dataset, not mask-quality findings (border contact and image size are not counted as suspicious; <code>--include-profile-checks</code> turns G004/T003 back on).</p>
-<ul id="profile">
-{% for line in normal.profile %}<li>{{ line }}</li>
+<section id="overview" class="panel-box" aria-label="summary">
+<p class="headline">{% if overview.flagged %}{{ t.overview_headline.format(flagged=overview.flagged, n=overview.n, pct=overview.pct) }}{% else %}{{ t.overview_none.format(n=overview.n) }}{% endif %}</p>
+<div class="bar" role="img" aria-label="{{ t.overview_bar_label }}: {% for s in overview.segments %}{{ s.label }} {{ s.n }}{% if not loop.last %}, {% endif %}{% endfor %}">
+{% for s in overview.segments if s.n %}<span class="{{ s.key }}" style="width:{{ s.width }}%" title="{{ s.label }}: {{ s.n }} ({{ s.pct }})"></span>{% endfor %}
+</div>
+<ul class="legend" id="overview-legend">
+{% for s in overview.segments %}<li><span class="sw {{ s.key }}"></span>{{ s.icon }} <strong>{{ s.label }}</strong>: {{ s.n }} ({{ s.pct }})</li>
 {% endfor %}</ul>
-{% endif %}
+<p class="counters">{{ t.overview_findings.format(n=n_issues) }}:
+{% for name, n in sev.items() %}<span class="{{ name }}">{{ icons[name] }} {{ name }} {{ n }}</span>{% endfor %}
+</p>
+{% if overview.dataset_level %}<p class="note" id="dataset-level">{{ t.overview_dataset_level.format(n=overview.dataset_level) }}</p>{% endif %}
+{% if skipped_junk %}<p class="note" id="skipped-junk">{{ skipped_junk }} hidden/junk file(s) skipped (._*, .DS_Store, __MACOSX/, Thumbs.db, desktop.ini).</p>{% endif %}
+<p class="note">{{ t.suspicious_note }} {{ t.severity_help }}</p>
 </section>
+
+<section id="start">
+<h2>{{ t.start_title }}</h2>
+{% for w in warnings %}<div class="alert" id="majority-warning" role="note"><strong>{{ t.start_majority_title }}.</strong> {{ t.warning_prefix }} {{ w.message }}</div>
+{% endfor %}
+<ol class="start">
+{% for it in start["items"] %}<li><span class="badge {{ it.level }}">{{ icons[it.level] }} {{ loop.index }}</span><span>{{ it.text }}{% if it.link %} <a href="#{{ it.link }}">{{ t.go_there }}</a>{% endif %}</span></li>
+{% endfor %}</ol>
+<div class="groups">
+<div class="panel-box" id="group-definite">
+<h3>{{ t.group_definite }} &middot; {{ t.group_samples.format(n=start.n_definite) }}</h3>
+<p class="note">{{ t.group_definite_help }}</p>
+{% if start.definite %}<ul>{% for a in start.definite %}<li><code>{{ a.check }}</code> {{ a.name }}: {{ t.group_samples.format(n=a.samples) }}</li>{% endfor %}</ul>
+{% else %}<p>{{ t.group_empty }}</p>{% endif %}
+{% if absolute_kinds %}<p class="note" id="absolute-kinds">Absolute findings by kind (samples): {% for a in absolute_kinds %}{{ a.samples }} {{ a.label }} ({{ a.check }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+</div>
+<div class="panel-box" id="group-uncertain">
+<h3>{{ t.group_uncertain }} &middot; {{ t.group_samples.format(n=start.n_uncertain) }}</h3>
+<p class="note">{{ t.group_uncertain_help }}</p>
+{% if start.uncertain %}<ul>{% for a in start.uncertain %}<li><code>{{ a.check }}</code> {{ a.name }}: {{ t.group_samples.format(n=a.samples) }}</li>{% endfor %}</ul>
+{% else %}<p>{{ t.group_empty }}</p>{% endif %}
+</div>
+</div>
+</section>
+
+<section id="checks">
+<h2>{{ t.checks_title }}</h2>
+<p class="note">{{ t.checks_help }}</p>
+<div class="scroll">
+<table id="summary">
+<thead><tr><th>{{ t.col_check }}</th><th>{{ t.col_name }}</th><th>{{ t.col_kind }}</th><th class="num">{{ t.col_samples }}</th><th class="num">{{ t.col_findings }}</th><th>{{ t.col_severity }}</th><th>{{ t.col_threshold }}</th><th class="num">{{ t.col_examples }}</th></tr></thead>
+<tbody>
+{% for s in check_rows %}
+<tr class="check-row" data-detail="d-{{ s.id }}" tabindex="0">
+<td>{% if s.has_section %}<a href="#{{ s.anchor }}"><code>{{ s.id }}</code></a>{% else %}<code>{{ s.id }}</code>{% endif %}</td>
+<td>{{ s.info.name if s.info else s.id }}{% if s.info %}<button type="button" class="q js-only" aria-expanded="false" aria-controls="d-{{ s.id }}" title="What does {{ s.id }} mean?">?</button>{% endif %}</td>
+<td>{{ s.kind }}</td>
+<td class="num">{{ s.samples }}</td>
+<td class="num">{{ s.total }}</td>
+<td>{% for k, v in s.severities.items() %}<span class="badge {{ k }}">{{ icons[k] }} {{ k }} {{ v }}</span> {% else %}-{% endfor %}</td>
+<td>{% for th in s.thresholds %}<span class="thr"><code>{{ th.key }}</code> = {{ th.value }} <span class="note">&middot; {{ th.source }}{% if th.per_class %}{{ t.per_class_note }}{% endif %}</span></span>{% else %}-{% endfor %}</td>
+<td class="num">{{ s.shown }}</td>
+</tr>
+{% if s.info %}
+<tr class="detail-row" id="d-{{ s.id }}" hidden><td colspan="8"><dl>
+<dt>{{ t.detail_looks_for }}</dt><dd>{{ s.info.looks_for }}</dd>
+<dt>{{ t.detail_means }}</dt><dd>{{ s.info.means }}</dd>
+<dt>{{ t.detail_settings }}</dt><dd>{% if s.info.settings %}{{ t.detail_toml.format(keys=s.info.settings|join(", ")) }}{% else %}{{ t.detail_no_settings }}{% endif %}</dd>
+<dt>{{ t.detail_weakness }}</dt><dd>{{ s.info.weakness }}</dd>
+</dl></td></tr>
 {% endif %}
+{% else %}
+<tr><td colspan="8">{{ t.no_findings_row }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="findings">
+<h2>{{ t.findings_title }} ({{ n_findings }})</h2>
+<p class="note">{{ t.findings_help }}</p>
+<div class="filters" id="filters">
+<label>{{ t.filter_check }} <select id="f-check"><option value="">{{ t.filter_all }}</option>
+{% for c in check_ids %}<option value="{{ c }}">{{ c }} &middot; {{ check_name(c) }}</option>{% endfor %}</select></label>
+<label>{{ t.filter_sev }} <select id="f-sev"><option value="">{{ t.filter_all }}</option>
+<option>ERROR</option><option>WARNING</option><option>INFO</option></select></label>
+<label>{{ t.filter_split }} <select id="f-split"><option value="">{{ t.filter_all }}</option>
+{% for sp in splits %}<option>{{ sp }}</option>{% endfor %}</select></label>
+<label>{{ t.filter_class }} <select id="f-class"><option value="">{{ t.filter_all }}</option>
+{% for c in classes %}<option>{{ c }}</option>{% endfor %}</select></label>
+<label>{{ t.filter_search }} <input type="search" id="f-text" placeholder="{{ t.filter_placeholder }}"></label>
+{% if slider_max %}
+<label title="Hides relative findings whose distance from the normal is below t times the threshold; it can only tighten, because findings under the current threshold are not in this page.">stricter than t&times; threshold <input type="range" id="f-ratio" min="1" max="{{ slider_max }}" step="0.1" value="1"> <span id="f-ratio-v">1.0</span></label>
+{% endif %}
+<span class="note" id="f-count"></span>
+</div>
+<noscript><p class="note">{{ t.findings_noscript }}</p></noscript>
+<div class="scroll js-only">
+<table id="findings-table" data-view="{{ t.findings_view }}" data-count="{{ t.findings_count }}" data-more="{{ t.findings_more }}">
+<thead><tr><th>{{ t.findings_col_sev }}</th><th>{{ t.findings_col_check }}</th><th>{{ t.findings_col_sample }}</th><th>{{ t.findings_col_split }}</th><th>{{ t.findings_col_class }}</th><th>{{ t.findings_col_why }}</th><th>{{ t.findings_col_view }}</th></tr></thead>
+<tbody id="f-rows"></tbody>
+</table>
+</div>
+<p class="js-only"><button type="button" class="more" id="f-more" hidden></button> <span class="note" id="f-rows-count"></span></p>
+<script type="application/json" id="findings-data">{{ findings_json|safe }}</script>
 
 {% if budget_view %}
 <section id="budget">
@@ -95,13 +193,15 @@ Relative checks flag a mask that is further than k = {{ normal.k }} robust devia
 <h2>Absolute findings: all {{ budget_view.absolute_rows|length }} samples (never cut by --budget)</h2>
 <p class="note" id="budget-rule">{{ budget_view.summary }}. --budget {{ budget_view.budget }} limits only the uncertain list below.<br>
 By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label }} ({{ a.check }}){% if not loop.last %}, {% endif %}{% endfor %}.</p>
+<div class="scroll">
 <table id="absolute-list">
 <tr><th>#</th><th>sample</th><th>checks</th><th>severity</th><th>message</th><th>panels</th></tr>
 {% for b in budget_view.absolute_rows %}
-<tr><td>{{ b.row.rank }}</td><td>{{ b.row.sample_id }}</td><td>{{ b.row.checks|join(", ") }}</td><td>{{ b.row.max_severity }}</td><td>{{ b.row.message or '' }}</td>
+<tr><td>{{ b.row.rank }}</td><td class="sid">{{ b.row.sample_id }}</td><td>{% for c in b.row.checks %}<code>{{ c }}</code> {{ check_name(c) }}{% if not loop.last %}, {% endif %}{% endfor %}</td><td><span class="badge {{ b.row.max_severity }}">{{ icons.get(b.row.max_severity, "") }} {{ b.row.max_severity }}</span></td><td>{{ b.row.message or '' }}</td>
 <td>{% if b.panels %}<a href="#{{ b.anchor }}">view</a>{% else %}omitted (size budget){% endif %}</td></tr>
 {% endfor %}
 </table>
+</div>
 {% for b in budget_view.absolute_rows if b.panels %}
 <div class="card" id="{{ b.anchor }}">
 <div class="head"><strong>#{{ b.row.rank }} {{ b.row.sample_id }}</strong><span>{{ b.row.checks|join(", ") }} ({{ b.row.max_severity }})</span></div>
@@ -116,15 +216,17 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 {% if budget_view.n_below %}<span class="tag">below threshold</span> marks the {{ budget_view.n_below }} rows filled in by suspicion score without a finding.{% else %}none is below threshold.{% endif %}
 {% if budget_view.overrides %}<br>--sensitivity {{ budget_view.overrides }} was ignored because --budget wins (the list has a fixed size).{% endif %}
 </p>
+<div class="scroll">
 <table>
-<tr><th>#</th><th>sample</th><th>status</th><th title="percentile rank of the finding score within its check in this dataset (max over checks)">suspicion</th><th>z/k</th><th>why</th><th>panels</th></tr>
+<tr><th>#</th><th>sample</th><th>status</th><th title="percentile rank of the finding score within its check in this dataset (max over checks)">suspicion</th><th title="distance from the dataset median divided by the threshold (1.0 = exactly at the threshold)">z/k</th><th>why</th><th>panels</th></tr>
 {% for b in budget_view.rows %}
-<tr class="{% if b.row.below_threshold %}below{% endif %}"><td>{{ b.row.rank }}</td><td>{{ b.row.sample_id }}</td>
+<tr class="{% if b.row.below_threshold %}below{% endif %}"><td>{{ b.row.rank }}</td><td class="sid">{{ b.row.sample_id }}</td>
 <td>{% if b.row.below_threshold %}<span class="tag">below threshold</span>{% else %}{{ b.row.checks|join(", ") }} ({{ b.row.max_severity }}){% endif %}</td>
 <td>{{ '%.3f'|format(b.row.suspicion or 0) }}</td><td>{{ '%.2f'|format(b.row.ratio) }}</td><td>{{ b.why or b.row.message or '' }}</td>
 <td>{% if b.panels %}<a href="#{{ b.anchor }}">view</a>{% else %}omitted (size budget){% endif %}</td></tr>
 {% endfor %}
 </table>
+</div>
 {% for b in budget_view.rows if b.panels %}
 <div class="card{% if b.row.below_threshold %} below{% endif %}" id="{{ b.anchor }}">
 <div class="head"><strong>#{{ b.row.rank }} {{ b.row.sample_id }}</strong>{% if b.row.below_threshold %}<span class="tag">below threshold</span>{% endif %}<span>z/k {{ '%.2f'|format(b.row.ratio) }}</span></div>
@@ -136,49 +238,25 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 </section>
 {% endif %}
 
-<h2>Summary</h2>
-<table id="summary">
-<tr><th>check</th><th>suspicious findings</th><th>severity</th><th>examples shown</th></tr>
-{% for s in summary %}
-<tr><td><a href="#{{ s.anchor }}">{{ s.id }}</a></td><td>{{ s.total }}</td>
-<td>{% for k, v in s.severities.items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
-<td>{{ s.shown }}</td></tr>
-{% else %}
-<tr><td colspan="4">no suspicious findings</td></tr>
-{% endfor %}
-</table>
-
-<div class="filters" id="filters">
-<label>check <select id="f-check"><option value="">all</option>
-{% for c in check_ids %}<option>{{ c }}</option>{% endfor %}</select></label>
-<label>severity <select id="f-sev"><option value="">all</option>
-<option>ERROR</option><option>WARNING</option><option>INFO</option></select></label>
-<label>split <select id="f-split"><option value="">all</option>
-{% for sp in splits %}<option>{{ sp }}</option>{% endfor %}</select></label>
-<label>search <input type="search" id="f-text" placeholder="sample id or message"></label>
-{% if slider_max %}
-<label title="Hides relative findings whose distance from the normal is below t times the threshold; it can only tighten, because findings under the current threshold are not in this page.">stricter than t&times; threshold <input type="range" id="f-ratio" min="1" max="{{ slider_max }}" step="0.1" value="1"> <span id="f-ratio-v">1.0</span></label>
-{% endif %}
-<span class="note" id="f-count"></span>
-</div>
-
 {% if review_checks %}
 <section id="review">
 <h2>Samples to verify by hand ({% if review|length < review_total %}top {{ review|length }} of {{ review_total }}{% else %}{{ review_total }}{% endif %})</h2>
 <p class="note">Unique samples flagged by any of: {{ review_checks|join(", ") }}. One row per sample, highest severity then highest score first.{% if review|length < review_total %} Showing only the first {{ review|length }}; use --review-all for the full list.{% endif %}</p>
+<div class="scroll">
 <table>
 <tr><th>#</th><th>sample</th><th>split</th><th>checks</th><th>max score</th><th>panels</th></tr>
 {% for r in review %}
 <tr class="item" data-badges="{% for c in r.row.checks %}{{ c }}:{{ r.row.severity.name }}{% if not loop.last %} {% endif %}{% endfor %}" data-split="{{ r.row.split or '' }}" data-text="{{ (r.row.sample_id ~ ' ' ~ r.row.messages|join(' '))|lower }}">
-<td>{{ loop.index }}</td><td>{{ r.row.sample_id }}</td><td>{{ r.row.split or '-' }}</td>
+<td>{{ loop.index }}</td><td class="sid">{{ r.row.sample_id }}</td><td>{{ r.row.split or '-' }}</td>
 <td>{{ r.row.checks|join(", ") }}</td><td>{{ '%.2f'|format(r.row.max_score) }}</td>
 <td>{% if r.panels %}<a href="#{{ r.anchor }}">view</a>{% else %}omitted (size budget){% endif %}</td></tr>
 {% endfor %}
 </table>
+</div>
 {% for r in review if r.panels %}
 <div class="card item" id="{{ r.anchor }}" data-badges="{% for c in r.row.checks %}{{ c }}:{{ r.row.severity.name }}{% if not loop.last %} {% endif %}{% endfor %}" data-split="{{ r.row.split or '' }}" data-text="{{ (r.row.sample_id ~ ' ' ~ r.row.messages|join(' '))|lower }}">
-<div class="head"><span class="badge {{ r.row.severity.name }}">{{ r.row.severity.name }}</span>
-<strong>{{ r.row.sample_id }}</strong><span>split {{ r.row.split or '-' }}</span>
+<div class="head"><span class="badge {{ r.row.severity.name }}">{{ icons[r.row.severity.name] }} {{ r.row.severity.name }}</span>
+<strong class="sid">{{ r.row.sample_id }}</strong><span>split {{ r.row.split or '-' }}</span>
 <span>{{ r.row.checks|join(", ") }}</span><span>max score {{ '%.2f'|format(r.row.max_score) }}</span></div>
 <div class="msg">{% for m in r.row.messages %}{{ m }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>
 {% include "panels.j2" %}
@@ -187,14 +265,18 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 </section>
 {% endif %}
 
+{% if sections %}
+<h2 id="examples">{{ t.examples_title }}</h2>
+<p class="note">{{ t.examples_help }}</p>
+{% endif %}
 {% for s in sections %}
 <section id="check-{{ s.id }}">
-<h2>{{ s.id }} &mdash; {{ s.total }} suspicious findings{% if s.shown < s.total %}, showing the {{ s.shown }} highest-scoring{% endif %}</h2>
+<h3>{{ s.id }} &middot; {{ s.name }} &mdash; {{ s.total }} suspicious findings{% if s.shown < s.total %}, showing the {{ s.shown }} highest-scoring{% endif %}</h3>
 {% for c in s.cards %}
-<div class="card item finding" id="{{ c.anchor }}" data-badges="{{ c.issue.check_id }}:{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}"{% if c.ratio is not none %} data-ratio="{{ '%.3f'|format(c.ratio) }}"{% endif %} data-text="{{ (c.issue.sample_id ~ ' ' ~ c.issue.message)|lower }}">
-<div class="head"><span class="badge {{ c.issue.severity.name }}">{{ c.issue.severity.name }}</span>
-<strong>{{ c.issue.check_id }}</strong><strong>{{ c.issue.sample_id }}</strong>
-<span>split {{ c.issue.split or '-' }}</span><span>score {{ '%.2f'|format(c.issue.score) }}</span></div>
+<div class="card item finding" id="{{ c.anchor }}" data-badges="{{ c.issue.check_id }}:{{ c.issue.severity.name }}" data-split="{{ c.issue.split or '' }}" data-cls="{{ c.cls }}"{% if c.ratio is not none %} data-ratio="{{ '%.3f'|format(c.ratio) }}"{% endif %} data-text="{{ (c.issue.sample_id ~ ' ' ~ c.issue.message)|lower }}">
+<div class="head"><span class="badge {{ c.issue.severity.name }}">{{ icons[c.issue.severity.name] }} {{ c.issue.severity.name }}</span>
+<strong><code>{{ c.issue.check_id }}</code> {{ c.name }}</strong><strong class="sid">{{ c.issue.sample_id }}</strong>
+<span>split {{ c.issue.split or '-' }}</span>{% if c.cls %}<span>class {{ c.cls }}</span>{% endif %}<span>score {{ '%.2f'|format(c.issue.score) }}</span></div>
 <div class="msg">{{ c.issue.message }}</div>
 {% if c.why %}<div class="why">why flagged: {{ c.why }}</div>{% endif %}
 {% set r = c %}
@@ -203,16 +285,56 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 {% endfor %}
 </section>
 {% endfor %}
-{% if pair_cards %}
+</section>
+
+{% if normal %}
+<section id="normal" class="info-panel">
+<h2>What is normal in this dataset <span class="info-badge">{{ t.normal_badge }}</span></h2>
+<p class="note">{{ t.normal_help }}</p>
+<p class="note">
+{% if normal.frozen %}Judged against frozen calibration statistics ({{ normal.frozen }} reference samples), not against this dataset.
+{% else %}Statistics computed from this dataset ({{ normal.n_valid }} usable samples).
+{% endif %}
+Relative checks flag a mask that is further than k = {{ normal.k }} robust deviations from the median
+({% if normal.preset %}{{ normal.preset }} sensitivity, {% endif %}k set by: {{ normal.k_source }}).
+{% if normal.budget %}Budget: the {{ normal.budget }} most suspicious samples are listed below; thresholds stay as configured.{% endif %}
+</p>
+{% if normal.skipped %}
+<p class="note"><strong>Relative checks were skipped:</strong> {{ normal.skipped }}</p>
+{% elif normal.rows %}
+<div class="scroll">
+<table class="normal">
+<tr><th>measure</th><th>class</th><th class="num">samples</th><th class="num">median</th><th class="num">normal range</th><th>stats of</th><th>{{ t.col_meaning }}</th></tr>
+{% for r in normal.rows %}
+<tr><td>{{ r.label }}</td><td>{{ r.class }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.median }}</td><td class="num">{{ r.range }}</td><td>{{ r.source }}</td><td class="note">{{ r.meaning }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% endif %}
+{% if normal.profile %}
+<h3>Dataset profile</h3>
+<p class="note">Facts about the dataset, not mask-quality findings (border contact and image size are not counted as suspicious; <code>--include-profile-checks</code> turns G004/T003 back on).</p>
+<ul id="profile">
+{% for line in normal.profile %}<li>{{ line }}</li>
+{% endfor %}</ul>
+{% endif %}
+</section>
+{% endif %}
+
+{% if pair_cards or dup.l001 %}
 <section id="pairs">
-<h2>Duplicate pairs ({{ pair_checks|join(", ") }}) &mdash; {{ pair_cards|length }} pairs shown, one card per pair</h2>
+<h2>{{ t.dup_title }} ({{ pair_checks|join(", ") or "L001" }}){% if pair_cards %} &mdash; {{ pair_cards|length }} pairs shown, one card per pair{% endif %}</h2>
+{% if dup.leak_pairs %}<div class="alert" id="leak-alert"><span class="badge ERROR">{{ icons.ERROR }} ERROR</span> {{ t.dup_leak.format(n=dup.leak_pairs) }}</div>
+{% else %}<p class="note">{{ t.dup_none_across }}</p>{% endif %}
+<p class="note">{{ t.dup_tiers }}</p>
+{% if dup.l001 %}<p class="note">{{ t.dup_l001.format(n=dup.l001) }}</p>{% endif %}
 {% for c in pair_cards %}
 {% set g = c.group %}
 {% set p = g.primary %}
 <div class="card item finding pair-card" id="{{ c.anchor }}" data-badges="{{ g.badges }}" data-split="{{ p.data.split_a or '' }}{% if p.data.split_b %} {{ p.data.split_b }}{% endif %}" data-text="{{ (g.a ~ ' ' ~ g.b ~ ' ' ~ g.issues|map(attribute='message')|join(' '))|lower }}">
 <div class="head">
-{% for i in g.issues %}<span class="badge {{ i.severity.name }}">{{ i.check_id }} {{ i.severity.name }}{% if tier_label(i) %} {{ tier_label(i) }}{% endif %}{% if i.data.iou is defined %} IoU {{ '%.2f'|format(i.data.iou) }}{% endif %}</span>{% endfor %}
-<strong>{{ g.a }}</strong><span>+ {{ g.b }}</span>
+{% for i in g.issues %}<span class="badge {{ i.severity.name }}">{{ icons[i.severity.name] }} {{ i.check_id }} {{ i.severity.name }}{% if tier_label(i) %} {{ tier_label(i) }}{% endif %}{% if i.data.iou is defined %} IoU {{ '%.2f'|format(i.data.iou) }}{% endif %}</span>{% endfor %}
+<strong class="sid">{{ g.a }}</strong><span class="sid">+ {{ g.b }}</span>
 <span>split {{ p.data.split_a or '-' }} / {{ p.data.split_b or '-' }}</span><span>score {{ '%.2f'|format(g.max_score) }}</span></div>
 {% for i in g.issues %}<div class="msg">{{ i.message }}</div>
 {% endfor %}
@@ -223,14 +345,22 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 {% endfor %}
 </section>
 {% endif %}
+
+<footer id="footer">
+<h2>{{ t.footer_title }}</h2>
+<p><strong>{{ t.footer_command }}</strong></p>
+<pre><code id="command">{{ command }}</code></pre>
+<p>{{ t.footer_adjust }}</p>
 {% if provenance %}
 <details id="provenance"><summary>Config provenance ({{ provenance|length }} values: value &rarr; source)</summary>
+<div class="scroll">
 <table>
 <tr><th>key</th><th>value</th><th>source</th></tr>
 {% for k, v, src in provenance %}
 <tr><td>{{ k }}</td><td>{{ v }}</td><td>{{ src }}</td></tr>
 {% endfor %}
 </table>
+</div>
 </details>
 {% endif %}
 {% if clean_checks %}
@@ -239,18 +369,88 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
 {% if omitted %}
 <p class="note">{{ omitted }} examples were left out to keep the file size under budget; use --max-examples to lower the count.</p>
 {% endif %}
+<p class="note" id="limits"><strong>Limits.</strong> {{ t.footer_limits }}</p>
+</footer>
 </main>
 <script>
 (function () {
+  function byId(x) { return document.getElementById(x); }
+  // check table: a row (or its ?) opens the plain-language description
+  Array.prototype.forEach.call(document.querySelectorAll(".check-row"), function (row) {
+    var det = byId(row.dataset.detail);
+    if (!det) return;
+    var btn = row.querySelector(".q");
+    function toggle() {
+      det.hidden = !det.hidden;
+      if (btn) btn.setAttribute("aria-expanded", det.hidden ? "false" : "true");
+    }
+    row.addEventListener("click", function (e) { if (!e.target.closest("a")) toggle(); });
+    row.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+  });
   var items = Array.prototype.slice.call(document.querySelectorAll(".item"));
   var findings = items.filter(function (el) { return el.classList.contains("finding"); });
-  var fc = document.getElementById("f-check"), fs = document.getElementById("f-sev"),
-      fp = document.getElementById("f-split"), ft = document.getElementById("f-text"),
-      cnt = document.getElementById("f-count"), fr = document.getElementById("f-ratio");
+  var fc = byId("f-check"), fs = byId("f-sev"), fp = byId("f-split"), fk = byId("f-class"),
+      ft = byId("f-text"), cnt = byId("f-count"), fr = byId("f-ratio");
+  var table = byId("findings-table"), body = byId("f-rows"), more = byId("f-more");
+  var blob = JSON.parse(byId("findings-data").textContent);
+  var data = blob.rows.map(function (a) {
+    var r = {};
+    blob.fields.forEach(function (f, k) { r[f] = a[k]; });
+    r.n = blob.names[r.c] || r.c;
+    return r;
+  });
+  var ICON = {ERROR: "✖", WARNING: "▲", INFO: "●"};
+  var PAGE = 100, limit = PAGE, matched = [];
+  function fill(tpl, values) {
+    return tpl.replace(/\{(\w+)\}/g, function (m, k) { return values[k]; });
+  }
+  function cell(tr, text) {
+    var td = document.createElement("td");
+    td.textContent = text;
+    tr.appendChild(td);
+    return td;
+  }
+  function draw() {
+    body.textContent = "";
+    var n = Math.min(limit, matched.length), frag = document.createDocumentFragment();
+    for (var k = 0; k < n; k++) {
+      var r = matched[k], tr = document.createElement("tr"), td = cell(tr, ""),
+          b = document.createElement("span");
+      b.className = "badge " + r.s;
+      b.textContent = ICON[r.s] + " " + r.s;
+      td.appendChild(b);
+      cell(tr, r.c + " · " + r.n);
+      cell(tr, r.b ? r.id + " + " + r.b : r.id).className = "sid";
+      cell(tr, r.sp || "-");
+      cell(tr, r.cl || "-");
+      td = cell(tr, r.m);
+      if (r.w) {
+        var w = document.createElement("div");
+        w.className = "why";
+        w.textContent = r.w;
+        td.appendChild(w);
+      }
+      td = cell(tr, "");
+      if (r.a) {
+        var a = document.createElement("a");
+        a.setAttribute("href", "#" + r.a);
+        a.textContent = table.dataset.view;
+        td.appendChild(a);
+      }
+      frag.appendChild(tr);
+    }
+    body.appendChild(frag);
+    byId("f-rows-count").textContent = fill(table.dataset.count, {shown: matched.length, total: data.length});
+    var left = matched.length - n;
+    more.hidden = left <= 0;
+    more.textContent = fill(table.dataset.more, {n: Math.min(PAGE, left)});
+  }
   function apply() {
-    var c = fc.value, s = fs.value, p = fp.value, t = ft.value.trim().toLowerCase(), shown = 0,
-        tr = fr ? parseFloat(fr.value) : 1;
-    if (fr) document.getElementById("f-ratio-v").textContent = tr.toFixed(1);
+    var c = fc.value, s = fs.value, p = fp.value, cl = fk.value,
+        t = ft.value.trim().toLowerCase(), shown = 0, tr = fr ? parseFloat(fr.value) : 1;
+    if (fr) byId("f-ratio-v").textContent = tr.toFixed(1);
     items.forEach(function (el) {
       var badges = (el.dataset.badges || "").split(" "), hit = false;
       for (var k = 0; k < badges.length; k++) {
@@ -259,13 +459,23 @@ By kind: {% for a in budget_view.absolute_by_check %}{{ a.samples }} {{ a.label 
       }
       var ok = hit && (!el.dataset.ratio || parseFloat(el.dataset.ratio) >= tr) &&
                (!p || (" " + el.dataset.split + " ").indexOf(" " + p + " ") >= 0) &&
+               (!cl || el.dataset.cls === cl) &&
                (!t || el.dataset.text.indexOf(t) >= 0);
       el.classList.toggle("hidden", !ok);
       if (ok && el.classList.contains("finding")) shown++;
     });
     cnt.textContent = shown + " of " + findings.length + " examples shown";
+    matched = data.filter(function (r) {
+      return (!c || r.c === c) && (!s || r.s === s) && (!cl || r.cl === cl) &&
+             (r.r === null || r.r >= tr) &&
+             (!p || (" " + r.sp + " ").indexOf(" " + p + " ") >= 0) &&
+             (!t || (r.id + " " + r.b + " " + r.m + " " + r.w).toLowerCase().indexOf(t) >= 0);
+    });
+    limit = PAGE;
+    draw();
   }
-  [fc, fs, fp].forEach(function (e) { e.addEventListener("change", apply); });
+  more.addEventListener("click", function () { limit += PAGE; draw(); });
+  [fc, fs, fp, fk].forEach(function (e) { e.addEventListener("change", apply); });
   ft.addEventListener("input", apply);
   if (fr) fr.addEventListener("input", apply);
   apply();

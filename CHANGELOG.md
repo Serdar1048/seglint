@@ -4,6 +4,26 @@ All notable changes to seglint are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **The HTML report is easier to read.** It is still one offline file, and the findings,
+  thresholds and ranking are unchanged. New, from top to bottom:
+  - a summary card ("12 of 56 samples have at least one suspicious finding") with a bar of
+    samples by their most severe finding;
+  - "Where to start": up to three sentences, with definite defects kept apart from the
+    samples to review;
+  - a table of every check that ran: its plain name, counts, the threshold, where that value
+    comes from (default, calibrate, your config, command line), and a short description;
+  - one list of all findings that can be filtered by severity, check, split, class and file
+    name, shown 100 rows at a time;
+  - the duplicates and leakage section starts with any leakage across splits;
+  - a footer with the command, how to change a threshold, and the image-independence limit;
+  - light and dark themes, print and narrow-screen layouts.
+- Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a
+  test keeps it in step with docs/checks.md. All report text is in `seglint/report/text.py`.
+
 ## [0.1.0] - 2026-12-03
 
 First public release. It includes the changes labelled v0.1.1, v0.1.1b and v0.1.1c in

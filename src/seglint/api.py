@@ -269,6 +269,7 @@ class Result:
         review_checks: Sequence[str] = (),
         review_limit: int | None = 30,
         full_path: bool = False,
+        command: str | None = None,
     ) -> dict[str, int]:
         """Write the self-contained HTML report.
 
@@ -278,6 +279,8 @@ class Result:
             review_checks: Check ids for the merged "samples to verify by hand" list.
             review_limit: Rows of that list (None: all).
             full_path: Show the full dataset path in the header (default: folder name only).
+            command: Command line shown in the report footer (default: rebuilt from the
+                settings, as `seglint check <dataset> ...`).
 
         Returns:
             Report statistics (cards, bytes, ...).
@@ -297,6 +300,7 @@ class Result:
             provenance=effective_values(self.config),
             skipped_junk=self.skipped_junk,
             warnings=self.warnings,
+            command=command,
         )
 
     def export_examples(self, folder: PathLike, max_examples: int = 50) -> list[Path]:
