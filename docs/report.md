@@ -136,12 +136,12 @@ measured.**
   Task 1, 21.2% of the samples have at least one finding and 5.0% a WARNING
   ([benchmarks.md, "Flag rates next to ISIC"](benchmarks.md#flag-rates-next-to-isic)); some of
   them are real annotation problems, some are correct masks.
-- A small blind test (one reviewer, 60 ISIC masks, older defaults) found no evidence that the
-  top flags separate problematic masks from the rest: 8 of 30 flagged and 6 of 30 unflagged
-  masks were labelled problematic
+- A small blind test with older defaults (n = 60 ISIC masks, one non-expert reviewer) found no
+  evidence that the top flags separate problematic masks from the rest: 8 of 30 flagged and 6 of
+  30 unflagged masks were labelled problematic
   ([benchmarks.md, "Blind test"](benchmarks.md#blind-test-on-isic-2018-task-1)).
-- On masks damaged on purpose, seglint ranks empty, image-filling, holed, speckled and
-  fragmented masks high, and misses errors that need the image
+- In our tests on ISIC 2018 masks damaged on purpose, seglint ranked empty, image-filling,
+  holed, speckled and fragmented masks high, and did not separate errors that need the image
   ([README, Validation](../README.md#validation)).
 
 So: definite defects are worth fixing; for the rest, look at the image and decide.

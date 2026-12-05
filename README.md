@@ -1,7 +1,8 @@
 # seglint
 
-A model-free health check for segmentation masks: it finds broken, empty, speckled, holed and
-duplicated masks before you train, without a model and without looking at the image content.
+A model-free health check for segmentation masks: it flags masks that look broken (empty,
+speckled, holed, fragmented) and duplicated images before you train, without a model and without
+looking at the image content.
 
 [![CI](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml/badge.svg)](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml)
 ![Python 3.10-3.13](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
@@ -87,8 +88,8 @@ worth a look but has low priority**. The report's first page separates **definit
 Everything below is in [docs/benchmarks.md](docs/benchmarks.md) and
 [docs/checks.md](docs/checks.md), with the exact commits and commands.
 
-- **Synthetic data:** every T/G check found all injected defects, and none of the 1200 clean
-  synthetic samples was flagged ([checks.md, "Cross-check summary"](docs/checks.md#cross-check-summary-synthetic-10-seeds-120-clean--46-injected-samples-each)).
+- **Synthetic data:** in our synthetic tests every T/G check flagged all injected defects, and
+  none of the 1200 clean synthetic samples was flagged ([checks.md, "Cross-check summary"](docs/checks.md#cross-check-summary-synthetic-10-seeds-120-clean--46-injected-samples-each)).
   Synthetic distributions are tighter than real ones.
 - **ISIC 2018 Task 1 (2594 masks):** 21.2% of the samples have at least one finding, 5.0% a
   WARNING. These are **flag rates, not false-alarm rates**: ISIC has its own annotation problems,
@@ -97,16 +98,16 @@ Everything below is in [docs/benchmarks.md](docs/benchmarks.md) and
 - **Pre-registered controlled damage test** (expectations committed before the run; 300 ISIC
   masks, 30 of them damaged per variant): the expectation held for **32 of 34** measurable
   variants ([benchmarks.md, "Headline"](docs/benchmarks.md#headline)).
-  - Found: empty, image-filling, holed, speckled and fragmented masks, and masks moved far from
-    their place (AUROC lower bounds 0.82-0.96).
-  - Not found: shift, mild grow or shrink, coarse polygons, smooth boundary changes, another
+  - Ranked high in this test: empty, image-filling, holed, speckled and fragmented masks, and
+    masks moved far from their place (AUROC lower bounds 0.82-0.96).
+  - Not separated from undamaged masks: shift, mild grow or shrink, coarse polygons, smooth boundary changes, another
     image's mask (AUROC 0.42-0.50), and heavy grow or shrink on ISIC, whose lesion sizes vary
     too much.
 - **Negative results:** the jagged-outline check G005 measured at chance level (AUROC 0.48-0.52)
   and is off by default ([checks.md, "Evidence status"](docs/checks.md#evidence-status-per-check-final-perturbation-benchmark-v01-defaults)).
-  A small blind test (one reviewer, 60 ISIC masks, older defaults) found no evidence that the
-  top flags separate problematic masks from the rest: 8 of 30 flagged and 6 of 30 unflagged
-  masks were labelled problematic ([benchmarks.md, "Blind test"](docs/benchmarks.md#blind-test-on-isic-2018-task-1)).
+  A small blind test with older defaults (n = 60 ISIC masks, one non-expert reviewer) found no
+  evidence that the top flags separate problematic masks from the rest: 8 of 30 flagged and 6 of
+  30 unflagged masks were labelled problematic ([benchmarks.md, "Blind test"](docs/benchmarks.md#blind-test-on-isic-2018-task-1)).
 - **Precision has not been measured:** how many of the flagged samples are really wrong is not
   known. No test with an independent labeller has been done.
 - A second, non-medical dataset (Pascal VOC) exposed a false-alarm source around ignore pixels,
@@ -157,7 +158,7 @@ Python API: [docs/api.md](docs/api.md). Problems: [docs/faq.md](docs/faq.md).
 
 Tools such as cleanlab find label errors from a trained model's predictions. seglint works
 before any model exists and needs none; the two are complementary: cleanlab can catch errors
-that need the image, seglint catches mask defects without training. A comparison with other
+that need the image, seglint flags suspicious masks without training. A comparison with other
 tools: [docs/related-work.md](docs/related-work.md).
 
 ## Citation and acknowledgments
