@@ -2,16 +2,9 @@
 
 Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
 
-Survey done on 2026-12-02 with GitHub/PyPI/web searches for `seglint`,
-`segmentation dataset validator` and `mask checker`. Only claims that could be checked
-against the tools' own documentation are listed; anything unverified is marked as such.
-
-## Name availability
-
-| Name | PyPI (`/pypi/<name>/json`) | GitHub/web search |
-|---|---|---|
-| `seglint` | 404, name free | no project with this name found |
-| `segmentation-linter`, `mask-checker`, `segmentation-dataset-validator` | 404 | not searched individually |
+Survey done on 2026-12-02 with GitHub/PyPI/web searches for `segmentation dataset validator`
+and `mask checker`. Only claims that could be checked against the tools' own documentation are
+listed; anything unverified is marked as such.
 
 ## Closest tools
 
@@ -28,7 +21,7 @@ against the tools' own documentation are listed; anything unverified is marked a
 - [automatic-label-error-detection](https://github.com/mrcoee/automatic-label-error-detection) (arXiv 2207.06104): needs network logits and predicted masks.
 - [ProstateSeg_QC](https://github.com/meglaficus/ProstateSeg_QC): rule-based QC (small connected components, zone-sum consistency) for one prostate MRI dataset; closest in spirit, but dataset-specific.
 
-## Takeaway for positioning
+## Summary
 
 No general, pip-installable, model-free linter focused on segmentation masks was found.
 Existing options either need model predictions/embeddings (cleanlab, FiftyOne near-dup,
