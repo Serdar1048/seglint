@@ -162,9 +162,9 @@ tools: [docs/related-work.md](docs/related-work.md).
 
 ## Citation and acknowledgments
 
-The measurements use the ISIC 2018 Task 1 data. **This repository contains no ISIC images or
-masks**, only numbers measured on them. The ISIC 2018 data is under a non-commercial licence
-(CC BY-NC); get it from the ISIC challenge site and follow its terms. If you use it, cite:
+The measurements use the ISIC 2018 Task 1 data, of which only measured numbers appear here.
+ISIC 2018 data are distributed by the ISIC archive under its own terms; this repository contains
+no ISIC data. If you use the data, cite:
 
 - N. Codella et al., "Skin Lesion Analysis Toward Melanoma Detection 2018: A Challenge Hosted by
   the International Skin Imaging Collaboration (ISIC)", 2019,
