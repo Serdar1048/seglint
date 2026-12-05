@@ -1,12 +1,16 @@
 """Self-contained HTML report (one file, no external resources) and PNG example export.
 
-Every suspicious example gets three panels: image | colorized mask | semi-transparent overlay.
+Every suspicious example gets three panels: image | mask | semi-transparent overlay.
+The mask panel shows the mask as it looks in the dataset (MaskStyle): a one-class mask in
+white on black, a multi-class mask in its own palette (palette PNG or --palette) or in fixed
+per-class colours, the ignore index in light gray. The overlay keeps its bright class colours.
 Thumbnails are base64-embedded (JPEG for image/overlay, PNG for the mask).
 """
 
 from __future__ import annotations
 
 import base64
+import colorsys
 import datetime as _dt
 import hashlib
 import io
@@ -31,7 +35,7 @@ from seglint.config import SENSITIVITY_K, Config, effective_values
 from seglint.hashing import apply_dihedral
 from seglint.loaders.coco import rasterize
 from seglint.loaders.png_masks import load_mask
-from seglint.models import Issue, Sample, Severity
+from seglint.models import Issue, Sample, SampleRecord, Severity
 from seglint.pipeline import PipelineResult
 from seglint.profile import profile_lines
 from seglint.relative import MEASURES
@@ -54,6 +58,9 @@ _BASE_COLORS = [
 # --- panels --------------------------------------------------------------------------------
 
 
+Legend = tuple[tuple[int, tuple[int, int, int]], ...]  # (class id, RGB) shown in a mask
+
+
 @dataclass
 class Panels:
     """Three equally sized RGB uint8 arrays; None when the source file is missing/unreadable."""
@@ -62,15 +69,97 @@ class Panels:
     mask: np.ndarray | None
     overlay: np.ndarray | None
     size: tuple[int, int]  # (width, height) of each panel
+    legend: Legend = ()  # class ids in the mask (background excluded) and their mask colour
 
 
 def _lut(cfg: Config) -> np.ndarray:
+    """Bright class colours of the overlay."""
     lut = np.zeros((256, 3), np.uint8)
     for k in range(1, 256):
         lut[k] = _BASE_COLORS[(k - 1) % len(_BASE_COLORS)]
     for color, cls in cfg.palette.items():
         lut[cls % 256] = color
     lut[cfg.ignore_index % 256] = (128, 128, 128)
+    return lut
+
+
+# Mask panel colours. Class colours are saturated, so none of them looks like the black
+# background, the white one-class foreground or the light-gray ignore index.
+MASK_BACKGROUND = (0, 0, 0)
+MASK_FOREGROUND = (255, 255, 255)  # one-class masks
+MASK_IGNORE = (190, 190, 190)
+_MASK_COLORS = [
+    (230, 25, 75), (60, 180, 75), (255, 225, 25), (0, 130, 200), (245, 130, 48),
+    (145, 30, 180), (70, 240, 240), (240, 50, 230), (210, 245, 60), (0, 128, 128),
+    (170, 110, 40), (128, 0, 0), (128, 128, 0), (0, 0, 128),
+]  # fmt: skip
+
+
+def mask_class_color(cls: int) -> tuple[int, int, int]:
+    """Fixed colour of a class id in the mask panel: a short list of distinct colours, then
+    saturated hues spaced by the golden angle (same id -> same colour in every report)."""
+    if 1 <= cls <= len(_MASK_COLORS):
+        return _MASK_COLORS[cls - 1]
+    h = (cls * 0.6180339887) % 1.0
+    r, g, b = colorsys.hsv_to_rgb(h, 0.9, 0.9)
+    return round(r * 255), round(g * 255), round(b * 255)
+
+
+@dataclass(frozen=True)
+class MaskStyle:
+    """How the mask panel is coloured for a whole report."""
+
+    binary: bool  # one foreground class: white on black
+    fg_class: int | None  # the one foreground class (binary only; None if unknown)
+    lut: np.ndarray  # class id -> RGB for the mask panel
+    file_palette: bool  # multi-class without --palette: use a palette PNG's own colours
+
+
+def _foreground_classes(cfg: Config, records: Sequence[SampleRecord]) -> set[int]:
+    special = {cfg.ignore_index, cfg.background_index}
+    if cfg.classes:
+        return {c for c in cfg.classes if c not in special}
+    return {c for r in records for c in r.class_pixel_counts if c not in special}
+
+
+def mask_style(cfg: Config, records: Sequence[SampleRecord] = ()) -> MaskStyle:
+    """One-class (binary) when --binary is set, or when the declared classes / the classes found
+    in the dataset have a single foreground class; otherwise multi-class."""
+    fg = _foreground_classes(cfg, records)
+    binary = cfg.binary or len(fg) <= 1
+    lut = np.zeros((256, 3), np.uint8)
+    for k in range(1, 256):
+        lut[k] = MASK_FOREGROUND if binary else mask_class_color(k)
+    if not binary:
+        for color, cls in cfg.palette.items():
+            lut[cls % 256] = color
+    lut[cfg.ignore_index % 256] = MASK_IGNORE
+    if cfg.background_index >= 0:
+        lut[cfg.background_index % 256] = MASK_BACKGROUND
+    fg_class = (1 if cfg.binary else next(iter(fg), None)) if binary and len(fg) <= 1 else None
+    return MaskStyle(binary, fg_class, lut, file_palette=not binary and not cfg.palette)
+
+
+def _sample_mask_lut(style: MaskStyle, s: Sample, cfg: Config) -> np.ndarray:
+    """The style's LUT, with the class colours of the sample's palette PNG when it has one
+    (for example a VOC mask). Background and ignore keep their fixed colours."""
+    if not style.file_palette or s.mask_path is None:
+        return style.lut
+    try:
+        with Image.open(s.mask_path) as im:
+            pal = im.getpalette() if im.mode == "P" else None
+    except Exception:
+        return style.lut
+    if not pal:
+        return style.lut
+    colors = np.asarray(pal[: 256 * 3], np.uint8).reshape(-1, 3)
+    lut = style.lut.copy()
+    keep = {cfg.ignore_index % 256}
+    if cfg.background_index >= 0:
+        keep.add(cfg.background_index % 256)
+    for k in range(len(colors)):
+        if k not in keep:
+            lut[k] = colors[k]
     return lut
 
 
@@ -113,31 +202,38 @@ def _render(
     size: tuple[int, int],
     cfg: Config,
     lut: np.ndarray,
+    mask_lut: np.ndarray | None = None,
 ) -> tuple[Panels, np.ndarray | None]:
-    """Panels of one (image, mask) at `size`; also the thumbnail class ids (None: no/RGB mask)."""
+    """Panels of one (image, mask) at `size`; also the thumbnail class ids (None: no/RGB mask).
+    `lut` colours the overlay, `mask_lut` the mask panel (default: `lut`)."""
+    mask_lut = lut if mask_lut is None else mask_lut
     tw, th = size
     img_t = cv2.resize(img, (tw, th), interpolation=cv2.INTER_AREA) if img is not None else None
-    mask_rgb = fg = m8 = None
+    mask_rgb = over_rgb = fg = m8 = None
+    legend: Legend = ()
     if mask is not None:
         if mask.ndim == 3:  # multichannel mask without palette: show it as is
             rgb = np.ascontiguousarray(mask[..., :3]).astype(np.uint8)
             if rgb.shape[2] < 3:
                 rgb = np.repeat(rgb[..., :1], 3, axis=2)
-            mask_rgb = cv2.resize(rgb, (tw, th), interpolation=cv2.INTER_NEAREST)
+            mask_rgb = over_rgb = cv2.resize(rgb, (tw, th), interpolation=cv2.INTER_NEAREST)
             fg = mask_rgb.any(axis=2)
         else:
-            m8 = cv2.resize(
-                (mask.astype(np.int64) % 256).astype(np.uint8),
-                (tw, th),
-                interpolation=cv2.INTER_NEAREST,
-            )
-            mask_rgb = lut[m8]
+            full8 = (mask.astype(np.int64) % 256).astype(np.uint8)
+            m8 = cv2.resize(full8, (tw, th), interpolation=cv2.INTER_NEAREST)
+            mask_rgb = mask_lut[m8]
+            over_rgb = lut[m8]
             fg = m8 != (cfg.background_index % 256) if cfg.background_index >= 0 else m8 >= 0
+            bg = cfg.background_index % 256 if cfg.background_index >= 0 else -1
+            present = np.flatnonzero(np.bincount(full8.ravel(), minlength=256))
+            legend = tuple(
+                (int(k), tuple(int(c) for c in mask_lut[k])) for k in present if int(k) != bg
+            )
     overlay = None
-    if img_t is not None and mask_rgb is not None:
-        blend = img_t * (1 - OVERLAY_ALPHA) + mask_rgb * OVERLAY_ALPHA
+    if img_t is not None and over_rgb is not None:
+        blend = img_t * (1 - OVERLAY_ALPHA) + over_rgb * OVERLAY_ALPHA
         overlay = np.where(fg[..., None], blend, img_t).astype(np.uint8)
-    return Panels(img_t, mask_rgb, overlay, (tw, th)), m8
+    return Panels(img_t, mask_rgb, overlay, (tw, th), legend), m8
 
 
 def _size_of(img: np.ndarray | None, mask: np.ndarray | None, side: int) -> tuple[int, int] | None:
@@ -146,15 +242,20 @@ def _size_of(img: np.ndarray | None, mask: np.ndarray | None, side: int) -> tupl
 
 
 def build_panels(
-    s: Sample, cfg: Config, side: int = THUMB, lut: np.ndarray | None = None
+    s: Sample,
+    cfg: Config,
+    side: int = THUMB,
+    lut: np.ndarray | None = None,
+    style: MaskStyle | None = None,
 ) -> Panels:
-    """Render the image / colorized mask / overlay panels of one sample."""
+    """Render the image / mask / overlay panels of one sample."""
     lut = _lut(cfg) if lut is None else lut
+    style = mask_style(cfg) if style is None else style
     img, mask = _load(s, cfg, side)
     size = _size_of(img, mask, side)
     if size is None:
         return Panels(None, None, None, (side, side))
-    return _render(img, mask, size, cfg, lut)[0]
+    return _render(img, mask, size, cfg, lut, _sample_mask_lut(style, s, cfg))[0]
 
 
 @dataclass
@@ -167,6 +268,8 @@ class PairPanels:
     mask_b: np.ndarray | None
     diff: np.ndarray | None
     size: tuple[int, int]
+    legend_a: Legend = ()
+    legend_b: Legend = ()
 
 
 def build_pair_panels(
@@ -176,11 +279,13 @@ def build_pair_panels(
     cfg: Config,
     side: int = THUMB,
     lut: np.ndarray | None = None,
+    style: MaskStyle | None = None,
 ) -> PairPanels:
     """Five panels of a duplicate pair. Image and mask of B are aligned with A by `transform`
     (the dihedral id stored by L002-L004). Difference: red = only A, blue = only B, gray = both
     agree on a foreground class, black = both background."""
     lut = _lut(cfg) if lut is None else lut
+    style = mask_style(cfg) if style is None else style
     img_a, m_a = _load(a, cfg, side)
     img_b, m_b = _load(b, cfg, side)
     if img_b is not None:
@@ -190,8 +295,8 @@ def build_pair_panels(
     size = _size_of(img_a, m_a, side) or _size_of(img_b, m_b, side)
     if size is None:
         return PairPanels(None, None, None, None, None, (side, side))
-    pa, ma8 = _render(img_a, m_a, size, cfg, lut)
-    pb, mb8 = _render(img_b, m_b, size, cfg, lut)
+    pa, ma8 = _render(img_a, m_a, size, cfg, lut, _sample_mask_lut(style, a, cfg))
+    pb, mb8 = _render(img_b, m_b, size, cfg, lut, _sample_mask_lut(style, b, cfg))
     diff = None
     if ma8 is not None and mb8 is not None:
         bg = cfg.background_index % 256 if cfg.background_index >= 0 else -1
@@ -201,7 +306,7 @@ def build_pair_panels(
         diff[fa & ~(fb & (ma8 == mb8))] = (220, 40, 40)
         diff[fb & ~(fa & (ma8 == mb8))] = (40, 80, 220)
         diff[fa & fb & (ma8 != mb8)] = (200, 40, 200)  # both foreground but different classes
-    return PairPanels(pa.image, pb.image, pa.mask, pb.mask, diff, size)
+    return PairPanels(pa.image, pb.image, pa.mask, pb.mask, diff, size, pa.legend, pb.legend)
 
 
 def compose_arrays(arrays: Sequence[np.ndarray | None], size: tuple[int, int], gap: int = 4):
@@ -522,6 +627,7 @@ def export_examples(
     out_dir.mkdir(parents=True, exist_ok=True)
     samples = {s.id: s for s in result.samples}
     lut = _lut(cfg)
+    style = mask_style(cfg, result.records)
     written: list[Path] = []
     used: set[str] = set()
     cache: dict[str, np.ndarray] = {}
@@ -541,7 +647,7 @@ def export_examples(
             if s is None:
                 continue
             if i.sample_id not in cache:
-                cache = {i.sample_id: compose(build_panels(s, cfg, lut=lut))}
+                cache = {i.sample_id: compose(build_panels(s, cfg, lut=lut, style=style))}
             save(
                 f"{safe_name(cid, 16)}__{safe_name(i.sample_id)}",
                 (cid, i.sample_id),
@@ -551,7 +657,7 @@ def export_examples(
         sa, sb = samples.get(g.a), samples.get(g.b)
         if sa is None or sb is None:
             continue
-        img = compose(build_pair_panels(sa, sb, g.transform_id, cfg, lut=lut))
+        img = compose(build_pair_panels(sa, sb, g.transform_id, cfg, lut=lut, style=style))
         names = "-".join(safe_name(c, 16) for c in g.checks)
         save(f"{names}__{safe_name(g.a)}__{safe_name(g.b)}", (g.checks, g.a, g.b), img)
     return written
@@ -624,19 +730,72 @@ def _pairs_of(issues: Sequence[Issue]) -> set[tuple[str, str]]:
     return {pair_key(i) for i in issues if is_pair(i)}
 
 
-def start_view(result: PipelineResult, budget: dict | None) -> dict:
+def _dup_summary(pairs: Sequence[Issue], files: Sequence[Issue]) -> tuple[int, str, str]:
+    """(count, tier text, highest severity) of duplicate findings: pairs counted once per pair
+    and split by tier (near-identical / similar), identical files counted per file. The
+    severity shown is the one the findings carry (L002: near-identical WARNING, similar INFO;
+    L003: ERROR / WARNING), never a fixed one."""
+    by_tier: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    sev_of: dict[str, int] = defaultdict(int)
+    for i in pairs:
+        tier = "near_identical" if i.data.get("tier") in ("near_identical", "exact") else "similar"
+        by_tier[tier].add(pair_key(i))
+        sev_of[tier] = max(sev_of[tier], int(i.severity))
+    file_ids = {i.sample_id for i in files}
+    parts = []
+    for tier, key in (("near_identical", "tier_near_identical"), ("similar", "tier_similar")):
+        if by_tier[tier]:
+            sev = Severity(sev_of[tier]).name
+            parts.append(TEXT[key].format(n=len(by_tier[tier]), sev=sev))
+    if file_ids:
+        sev = Severity(max(int(i.severity) for i in files)).name
+        parts.append(TEXT["tier_identical_files"].format(n=len(file_ids), sev=sev))
+    worst = max((int(i.severity) for i in (*pairs, *files)), default=int(Severity.INFO))
+    n = sum(len(v) for v in by_tier.values()) + len(file_ids)
+    return n, ", ".join(parts), Severity(worst).name
+
+
+def _id_ranges(ids: Sequence[str]) -> str:
+    """Check ids with runs of consecutive numbers joined: S001, S002, S003, T001 -> S001–S003,
+    T001."""
+    out: list[str] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        if run:
+            out.append(run[0] if len(run) < 3 else f"{run[0]}\u2013{run[-1]}")
+            if len(run) == 2:
+                out.append(run[1])
+        run.clear()
+
+    for cid in ids:
+        if run and (
+            cid[0] != run[-1][0]
+            or not (cid[1:].isdigit() and run[-1][1:].isdigit())
+            or int(cid[1:]) != int(run[-1][1:]) + 1
+        ):
+            flush()
+        run.append(cid)
+    flush()
+    return ", ".join(out)
+
+
+def start_view(
+    result: PipelineResult, budget: dict | None, checks_run: Collection[str] = ()
+) -> dict:
     """The "Where to start" box: at most three plain sentences, most urgent first, and
     the two groups (definite defects / to review), using the budget classes of review.py."""
     ids = {s.id for s in result.samples}
     profile = profile_check_ids()
     issues = result.issues
-    leak_pairs = _pairs_of([i for i in issues if i.check_id == "L003"])
-    leak_files = {
-        i.sample_id for i in issues if i.check_id == "L001" and i.severity == Severity.ERROR
-    }
-    in_split = _pairs_of([i for i in issues if i.check_id == "L002"]) | {
-        i.sample_id for i in issues if i.check_id == "L001" and i.severity != Severity.ERROR
-    }
+    leak_n, leak_tiers, leak_level = _dup_summary(
+        [i for i in issues if i.check_id == "L003"],
+        [i for i in issues if i.check_id == "L001" and i.severity == Severity.ERROR],
+    )
+    hyg_n, hyg_tiers, hyg_level = _dup_summary(
+        [i for i in issues if i.check_id == "L002"],
+        [i for i in issues if i.check_id == "L001" and i.severity != Severity.ERROR],
+    )
     definite = [i for i in issues if is_absolute(i)]
     uncertain = [
         i
@@ -648,9 +807,9 @@ def start_view(result: PipelineResult, budget: dict | None) -> dict:
     ]
     kinds = absolute_counts(issues)
     items: list[dict] = []
-    if leak_pairs or leak_files:
-        n = len(leak_pairs) + len(leak_files)
-        items.append({"level": "ERROR", "text": TEXT["start_leak"].format(n=n), "link": "pairs"})
+    if leak_n:
+        txt = TEXT["start_leak"].format(n=leak_n, tiers=leak_tiers)
+        items.append({"level": leak_level, "text": txt, "link": "pairs"})
     if definite:
         k_txt = ", ".join(f"{a['samples']} {a['label']} ({a['check']})" for a in kinds)
         n = len(_samples_of(definite, ids))
@@ -670,9 +829,9 @@ def start_view(result: PipelineResult, budget: dict | None) -> dict:
         else:
             txt, link = TEXT["start_uncertain"].format(n=n_unc), "findings"
         items.append({"level": "WARNING", "text": txt, "link": link})
-    if in_split:
-        txt = TEXT["start_hygiene"].format(n=len(in_split))
-        items.append({"level": "INFO", "text": txt, "link": "pairs"})
+    if hyg_n:
+        txt = TEXT["start_hygiene"].format(n=hyg_n, tiers=hyg_tiers)
+        items.append({"level": hyg_level, "text": txt, "link": "pairs"})
     if not issues:
         items.append({"level": "CLEAN", "text": TEXT["start_clean"], "link": None})
     by_check: dict[str, set[str]] = defaultdict(set)
@@ -684,7 +843,21 @@ def start_view(result: PipelineResult, budget: dict | None) -> dict:
         if v
     ]
     def_groups = [{**a, "name": check_name(a["check"])} for a in kinds]
+    # definite-kind checks that ran and reported nothing at all (generated, not a fixed list)
+    order = {cid: n for n, cid in enumerate(CHECK_INFO)}
+    reported = {i.check_id for i in issues}
+    clean_definite = sorted(
+        (c for c in checks_run
+         if c in CHECK_INFO and CHECK_INFO[c].kind in ("definite", "definite_warning")
+         and c not in reported),
+        key=lambda c: (order[c], c),
+    )  # fmt: skip
+    if clean_definite:
+        definite_clean = TEXT["group_definite_clean"].format(ids=_id_ranges(clean_definite))
+    else:
+        definite_clean = TEXT["group_definite_clean_none"]
     return {
+        "definite_clean": definite_clean,
         "items": items[:3],
         "definite": def_groups,
         "n_definite": len(_samples_of(definite, ids)),
@@ -701,6 +874,25 @@ def _fmt_value(v: object) -> str:
     return str(v)
 
 
+def display_value(key: str, v: object, relative_k: float) -> str:
+    """A config value as shown in the report. A per-check k of 0 means "use relative_k", so it
+    is shown with the k that applies; the value itself is not changed."""
+    short = key.removeprefix("thresholds.")
+    if short.startswith("relative_k_") and isinstance(v, (int, float)) and v == 0:
+        return TEXT["k_fallback"].format(v=_fmt_value(v), k=_fmt_value(float(relative_k)))
+    return _fmt_value(v)
+
+
+def _samples_text(n_samples: int, n_findings: int, n_pairs: int | None = None) -> str:
+    """One cell for samples and findings: the number alone when they agree, "N samples
+    (M findings)" when a sample has several findings, "N pairs (M samples)" for pair checks."""
+    if n_pairs is not None:
+        return TEXT["pairs_samples"].format(pairs=n_pairs, samples=n_samples)
+    if n_samples == n_findings:
+        return str(n_samples)
+    return TEXT["samples_findings"].format(samples=n_samples, findings=n_findings)
+
+
 def check_rows(
     result: PipelineResult,
     cfg: Config,
@@ -710,13 +902,17 @@ def check_rows(
 ) -> list[dict]:
     """One row per check that ran or reported: counts, thresholds with their source, details."""
     eff = {k: (v, src) for k, v, src in effective_values(cfg)}
+    k_global = cfg.thresholds.relative_k
     per_class_keys = {k for over in cfg.thresholds.per_class.values() for k in over}
     counts: Counter[str] = Counter(i.check_id for i in result.issues)
     sev: dict[str, Counter[str]] = defaultdict(Counter)
     samples: dict[str, set[str]] = defaultdict(set)
+    pairs: dict[str, set[tuple[str, str]]] = defaultdict(set)
     for i in result.issues:
         sev[i.check_id][i.severity.name] += 1
         samples[i.check_id].update(issue_sample_ids(i))
+        if is_pair(i):
+            pairs[i.check_id].add(pair_key(i))
     order = {cid: n for n, cid in enumerate(CHECK_INFO)}
     rows = []
     for cid in sorted(set(checks_run) | set(counts), key=lambda c: (order.get(c, 999), c)):
@@ -730,7 +926,7 @@ def check_rows(
             thresholds.append(
                 {
                     "key": short,
-                    "value": _fmt_value(v),
+                    "value": display_value(key, v, k_global),
                     "source": source_label(src),
                     "per_class": short in per_class_keys,
                 }
@@ -742,6 +938,9 @@ def check_rows(
                 "kind": KIND_LABELS.get(info.kind, info.kind) if info else "",
                 "total": counts[cid],
                 "samples": len(samples[cid]),
+                "samples_text": _samples_text(
+                    len(samples[cid]), counts[cid], len(pairs[cid]) if cid in pair_checks else None
+                ),
                 "severities": {s: sev[cid][s] for s in ("ERROR", "WARNING", "INFO") if sev[cid][s]},
                 "shown": shown_by_check[cid],
                 "thresholds": thresholds,
@@ -812,8 +1011,10 @@ def _json_for_script(data: object) -> str:
 
 def duplicates_view(result: PipelineResult) -> dict:
     l003 = [i for i in result.issues if i.check_id == "L003"]
+    worst = max((int(i.severity) for i in l003), default=int(Severity.ERROR))
     return {
         "leak_pairs": len(_pairs_of(l003)),
+        "leak_level": Severity(worst).name,
         "l001": len({i.sample_id for i in result.issues if i.check_id == "L001"}),
     }
 
@@ -830,9 +1031,38 @@ def default_command(dataset: str, preset: str | None, budget: int | None) -> str
 # --- HTML ----------------------------------------------------------------------------------
 
 
-def _uris(arrays: dict[str, np.ndarray | None]) -> tuple[dict[str, str | None], int]:
+def _hex(c: tuple[int, int, int]) -> str:
+    return "#" + "".join(f"{v:02x}" for v in c)
+
+
+def _class_label(cls: int, cfg: Config) -> str:
+    name = cfg.classes.get(cls)
+    return f"{name} ({cls})" if name else TEXT["mask_class"].format(cls=cls)
+
+
+def mask_note(style: MaskStyle, legend: Legend, cfg: Config) -> dict:
+    """Caption of a mask panel: what white means (one-class masks) or a colour key of the
+    classes in this mask (multi-class masks). The ignore index is always named."""
+    ign = cfg.ignore_index % 256
+    has_ignore = any(k == ign for k, _ in legend)
+    classes = [(k, c) for k, c in legend if k != ign]
+    if style.binary:
+        cls = style.fg_class if style.fg_class is not None else (classes[0][0] if classes else 1)
+        text = TEXT["mask_binary"].format(label=_class_label(cls, cfg))
+        if has_ignore:
+            text += TEXT["mask_binary_ignore"].format(v=cfg.ignore_index)
+        return {"text": text, "legend": []}
+    keys = [{"color": _hex(c), "label": _class_label(k, cfg)} for k, c in classes]
+    if has_ignore:
+        keys.append(
+            {"color": _hex(MASK_IGNORE), "label": TEXT["mask_ignore"].format(v=cfg.ignore_index)}
+        )
+    return {"text": TEXT["mask_multi"] if keys else TEXT["mask_empty"], "legend": keys}
+
+
+def _uris(arrays: dict[str, np.ndarray | None]) -> tuple[dict, int]:
     """Embed each array: masks and diffs as PNG, images and overlays as JPEG."""
-    out: dict[str, str | None] = {}
+    out: dict = {}
     total = 0
     for key, a in arrays.items():
         uri, n = _uri(a, "PNG" if key.startswith(("mask", "diff")) else "JPEG")
@@ -870,11 +1100,12 @@ def render_report(
     """
     samples = {s.id: s for s in result.samples}
     lut = _lut(cfg)
-    cache: dict[object, tuple[dict[str, str | None], int]] = {}
+    style = mask_style(cfg, result.records)
+    cache: dict[object, tuple[dict, int]] = {}
     spent = 0
     omitted = 0
 
-    def panels_for(target) -> tuple[dict[str, str | None] | None, int]:
+    def panels_for(target) -> tuple[dict | None, int]:
         """(uris, bytes) for a sample id or a pair issue."""
         if isinstance(target, Issue):
             a, b = samples.get(target.sample_id), samples.get(target.data["sample_b"])
@@ -883,8 +1114,8 @@ def render_report(
             tid = int(target.data["transform_id"])
             key: object = ("pair", target.sample_id, target.data["sample_b"], tid)
             if key not in cache:
-                pp = build_pair_panels(a, b, tid, cfg, lut=lut)
-                cache[key] = _uris(
+                pp = build_pair_panels(a, b, tid, cfg, lut=lut, style=style)
+                uris, cost = _uris(
                     {
                         "image_a": pp.image_a,
                         "image_b": pp.image_b,
@@ -893,14 +1124,19 @@ def render_report(
                         "diff": pp.diff,
                     }
                 )
+                uris["note_mask_a"] = mask_note(style, pp.legend_a, cfg)
+                uris["note_mask_b"] = mask_note(style, pp.legend_b, cfg)
+                cache[key] = uris, cost
         else:
             key = target
             if key not in cache:
                 s = samples.get(target)
                 if s is None:
                     return None, 0
-                p = build_panels(s, cfg, lut=lut)
-                cache[key] = _uris({"image": p.image, "mask": p.mask, "overlay": p.overlay})
+                p = build_panels(s, cfg, lut=lut, style=style)
+                uris, cost = _uris({"image": p.image, "mask": p.mask, "overlay": p.overlay})
+                uris["note_mask"] = mask_note(style, p.legend, cfg)
+                cache[key] = uris, cost
         return cache[key]
 
     review_all = build_review_list(result.issues, review_checks)
@@ -1048,7 +1284,7 @@ def render_report(
         check_name=check_name,
         meta={"preset": preset, "k": _fmt_value(float(k)), "budget": budget_n},
         overview=overview_view(result),
-        start=start_view(result, budget),
+        start=start_view(result, budget, checks_run),
         check_rows=check_rows(result, cfg, checks_run, shown_by_check, pair_checks),
         findings_json=_json_for_script(findings_payload(frows)),
         n_findings=len(frows),
@@ -1079,7 +1315,16 @@ def render_report(
         clean_checks=clean,
         normal=normal,
         budget_view=budget_view,
-        provenance=[(k, str(v), src) for k, v, src in (provenance or [])],
+        provenance=[
+            (
+                k,
+                display_value(k, v, cfg.thresholds.relative_k)
+                if k.startswith("thresholds.relative_k_")
+                else str(v),
+                src,
+            )
+            for k, v, src in (provenance or [])
+        ],
         slider_max=slider_max,
     )
     info = {

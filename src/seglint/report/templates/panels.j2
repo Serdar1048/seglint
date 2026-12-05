@@ -6,7 +6,7 @@
 {% else %}
 <div class="missing">not available</div>
 {% endif %}
-<figcaption>{{ label }}</figcaption>
+<figcaption>{% if key == "mask" and r.panels %}{% set note = r.panels.note_mask %}{% include "mask_note.j2" %}{% else %}{{ label }}{% endif %}</figcaption>
 </figure>
 {% endfor %}
 </div>

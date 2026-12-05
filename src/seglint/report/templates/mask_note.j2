@@ -1,0 +1,1 @@
+{{ label }}{% if note and note.text %} ({{ note.text }}){% endif %}{% if note and note.legend %}<span class="mkeys">{% for k in note.legend %}<span class="mkey"><span class="msw" style="background:{{ k.color }}" aria-hidden="true"></span>{{ k.label }}</span>{% endfor %}</span>{% endif %}

@@ -249,9 +249,9 @@ def test_header_shows_last_folder_by_default(tmp_path):
 def test_clean_checks_listed_at_bottom(tmp_path):
     res = _result(tmp_path)
     html, _ = render_report(res, Config(), "ds", checks_run=["G002", "G003", "G009", "S001"])
-    assert "Checks that ran with 0 findings: G009: 0 findings, S001: 0 findings" in html
+    assert "Checks that ran and found nothing: G009, S001" in html
     html, _ = render_report(res, Config(), "ds", checks_run=["G002"])
-    assert "Checks that ran with 0 findings" not in html
+    assert "Checks that ran and found nothing" not in html
 
 
 def test_review_limit_default_and_full_list(tmp_path):

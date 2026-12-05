@@ -6,7 +6,7 @@
 {% else %}
 <div class="missing">not available</div>
 {% endif %}
-<figcaption>{{ label }}{% if key == "diff" %}: red only A, blue only B, gray both{% endif %}</figcaption>
+<figcaption>{% if key == "diff" %}{{ label }}: red only A, blue only B, gray both{% elif key in ("mask_a", "mask_b") and r.panels %}{% set note = r.panels["note_" ~ key] %}{% include "mask_note.j2" %}{% else %}{{ label }}{% endif %}</figcaption>
 </figure>
 {% endfor %}
 </div>

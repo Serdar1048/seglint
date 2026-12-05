@@ -14,9 +14,10 @@ TEXT: dict[str, str] = {
     "overview_none": "No suspicious findings in {n} samples",
     "overview_clean": "clean",
     "overview_error": "ERROR",
-    "overview_warning": "WARNING (no ERROR)",
-    "overview_info": "INFO only",
-    "overview_bar_label": "Samples by their most severe finding",
+    "overview_warning": "WARNING",
+    "overview_info": "INFO",
+    "overview_bar_label": "Samples by their highest severity",
+    "overview_bar_help": "Each sample is counted once, under the highest severity of its findings.",
     "overview_dataset_level": "plus {n} dataset-level finding(s) that concern a split or the "
     "whole dataset, not one sample.",
     "overview_findings": "{n} suspicious findings in total",
@@ -33,8 +34,9 @@ TEXT: dict[str, str] = {
     "INFO = worth a look.",
     # where to start
     "start_title": "Where to start",
-    "start_leak": "{n} duplicate pair(s) across splits: the same image is in more than one "
-    "split, so evaluation scores can be too optimistic. Fix these first.",
+    "start_leak": "{n} duplicate pair(s) or identical file(s) across splits ({tiers}): the same "
+    "image is in more than one split, so evaluation scores can be too optimistic. Fix these "
+    "first.",
     "start_definite": "Definite defects in {n} sample(s): {kinds}. These are not a matter of "
     "judgement; look at them first.",
     "start_uncertain": "{n} sample(s) to review: their masks exceed a heuristic limit or are "
@@ -43,8 +45,14 @@ TEXT: dict[str, str] = {
     "start_uncertain_budget": "{n} sample(s) to review: their masks exceed a heuristic limit or "
     "are extreme relative to this dataset. The review list holds the {budget} most suspicious "
     "ones.",
-    "start_hygiene": "{n} duplicate pair(s) or identical file(s) inside a split. Usually not "
-    "harmful, but check that they are intended.",
+    "start_hygiene": "{n} duplicate pair(s) or identical file(s) inside a split ({tiers}). They "
+    "do not leak between splits, but repeated images weigh more in training; check that they "
+    "are intended.",
+    "tier_near_identical": "{n} near-identical ({sev})",
+    "tier_similar": "{n} similar ({sev})",
+    "tier_identical_files": "{n} byte-identical file(s) ({sev})",
+    "group_definite_clean": "No structural problems found ({ids} clean).",
+    "group_definite_clean_none": "No structural problems found.",
     "start_clean": "No suspicious findings. That does not prove the masks are right: errors "
     "visible only against the image are out of scope (see the note at the bottom).",
     "go_there": "Go there",
@@ -65,8 +73,9 @@ TEXT: dict[str, str] = {
     "col_check": "check",
     "col_name": "what it is",
     "col_kind": "type",
-    "col_samples": "samples",
-    "col_findings": "suspicious findings",
+    "col_samples": "flagged samples",
+    "samples_findings": "{samples} samples ({findings} findings)",
+    "pairs_samples": "{pairs} pair(s) ({samples} samples)",
     "col_severity": "severity",
     "col_threshold": "threshold · where it comes from",
     "col_examples": "examples shown",
@@ -82,6 +91,7 @@ TEXT: dict[str, str] = {
     "source_calibrated": "calibrate",
     "source_user": "your config",
     "source_cli": "command line",
+    "k_fallback": "{v} (uses relative_k = {k})",
     # findings list
     "findings_title": "All findings",
     "findings_help": "Ordered like the review list: most severe first, then most suspicious "
@@ -106,8 +116,24 @@ TEXT: dict[str, str] = {
     "filter_search": "search",
     "filter_all": "all",
     "filter_placeholder": "file name or message",
+    "filter_strength": "Show only the strongest findings",
+    "filter_strength_help": "Slide right to keep only relative findings that are further past "
+    "their threshold. It can only narrow the list: findings below the threshold are not in this "
+    "page.",
+    "filter_strength_title": "Hides relative findings whose distance from the normal is below t "
+    "times the threshold; it can only tighten, because findings under the current threshold are "
+    "not in this page.",
     "examples_title": "Examples per check",
-    "examples_help": "Image, mask and overlay of the highest-scoring findings of each check.",
+    "examples_help": "Image, mask and overlay of the highest-scoring findings of each check. "
+    "The mask panel shows the mask as stored (one class: white on black; several classes: their "
+    "colours, light gray = ignore); the overlay colours each class on the image.",
+    # mask panel captions
+    "mask_binary": "white = {label}",
+    "mask_binary_ignore": ", light gray = ignore ({v})",
+    "mask_class": "class {cls}",
+    "mask_ignore": "ignore ({v})",
+    "mask_multi": "",
+    "mask_empty": "background only",
     # normal panel
     "normal_title": "What is normal in this dataset",
     "normal_badge": "Information, not a warning",
@@ -135,7 +161,7 @@ TEXT: dict[str, str] = {
     "catch errors that are visible only against the image: a shifted or slightly too large mask, "
     "a coarse polygon, or the mask of another image. A clean report is not proof of correct "
     "masks.",
-    "clean_checks": "Checks that ran with 0 findings: ",
+    "clean_checks": "Checks that ran and found nothing: ",
 }
 
 # One sentence per measure of the "What is normal" panel.

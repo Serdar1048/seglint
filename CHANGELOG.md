@@ -21,6 +21,22 @@ All notable changes to seglint are listed here. The format follows
   - the duplicates and leakage section starts with any leakage across splits;
   - a footer with the command, how to change a threshold, and the image-independence limit;
   - light and dark themes, print and narrow-screen layouts.
+- **The mask panel shows the mask as it is stored.**
+  - A one-class mask is white on black.
+  - A multi-class mask uses its own palette (palette PNG or `--palette`) or a fixed colour per
+    class, with a key of the classes in that mask.
+  - The ignore index is light gray.
+  - The overlay keeps its bright class colours. The duplicate-pair difference panel is
+    unchanged.
+- Duplicate items in "Where to start" and the leakage notice show the severity that the findings
+  carry, split by tier (for example "1 near-identical (WARNING), 2 similar (INFO)").
+- When no definite defect is found, the report lists the definite checks that ran and found
+  nothing.
+- Report wording and layout:
+  - the split and class filters are hidden when they cannot filter anything;
+  - the strength slider is explained;
+  - a per-check k of 0 is shown with the k it falls back to;
+  - the samples and findings columns are merged into one.
 - Check names and descriptions now come from one source (`seglint/checks/catalog.py`), and a
   test keeps it in step with docs/checks.md. All report text is in `seglint/report/text.py`.
 

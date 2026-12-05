@@ -72,7 +72,7 @@ def test_overview_counts_samples_by_their_most_severe_finding():
     assert ov["dataset_level"] == 1  # T002 is about a split, not a scanned sample
     html, _ = render_report(res, Config(), "ds")
     assert "5 of 6 samples have at least one suspicious finding (83.3%)" in html
-    assert "INFO only</strong>: 3 (50.0%)" in html and "clean</strong>: 1 (16.7%)" in html
+    assert "INFO</strong>: 3 (50.0%)" in html and "clean</strong>: 1 (16.7%)" in html
     assert 'id="dataset-level"' in html
     # severity is never shown by colour alone: every badge carries its name
     for name in ("ERROR", "WARNING", "INFO"):
@@ -299,3 +299,99 @@ def test_report_size_stays_small_for_10000_samples():
     assert len(_data_block(html)) == 3000
     assert size < 2_000_000, size
     assert info["cards"] <= 2 * 50  # example cards stay capped per check
+
+
+def test_duplicate_items_show_the_severity_the_findings_carry():
+    s = _samples(6)
+    t = _samples(2, "test")
+    issues = [
+        _pair("L002", Severity.WARNING, s[0], s[1], tier="near_identical"),
+        _pair("L002", Severity.INFO, s[2], s[3], tier="similar"),
+        _pair("L002", Severity.INFO, s[4], s[5], tier="similar"),
+        _pair("L003", Severity.WARNING, s[0], t[0], tier="similar"),
+    ]
+    res = PipelineResult(s + t, [], issues)
+    items = start_view(res, None)["items"]
+    leak = next(i for i in items if "across splits" in i["text"])
+    hyg = next(i for i in items if "inside a split" in i["text"])
+    assert leak["level"] == "WARNING" and "1 similar (WARNING)" in leak["text"]
+    assert hyg["level"] == "WARNING"
+    assert "1 near-identical (WARNING), 2 similar (INFO)" in hyg["text"]
+    html, _ = render_report(res, Config(), "ds")
+    assert re.search(r'id="leak-alert"><span class="badge WARNING">', html)
+
+
+def test_definite_box_lists_the_clean_definite_checks_that_ran():
+    s = _samples(3)
+    res = PipelineResult(
+        s, [], [Issue("T005", Severity.INFO, s[0].id, "train", "tiny", 0.1, {"cls": 1})]
+    )
+    ran = [f"S00{k}" for k in range(1, 9)] + ["T001", "T005", "T006", "G001"]
+    view = start_view(res, None, ran)
+    assert view["definite_clean"] == "No structural problems found (S001–S008, T001, T006 clean)."
+    html, _ = render_report(res, Config(), "ds", checks_run=ran)
+    assert 'id="definite-clean">No structural problems found (S001–S008, T001, T006 clean).' in html
+    html2, _ = render_report(res, Config(), "ds", checks_run=["G001"])
+    assert 'id="definite-clean">No structural problems found.<' in html2
+
+
+def test_split_and_class_filters_are_hidden_when_they_cannot_filter():
+    s = [Sample("a", None, None, None), Sample("b", None, None, None)]
+    res = PipelineResult(
+        s, [], [Issue("G001", Severity.WARNING, "a", None, "frag", 0.5, {"cls": 1})]
+    )
+    html, _ = render_report(res, Config(), "ds")
+    assert '<label hidden>split <select id="f-split">' in html
+    assert '<label hidden>class <select id="f-class">' in html
+    html2, _ = render_report(_mixed(), Config(), "ds")  # one split, classes 1 and 2
+    assert "<label hidden>split" in html2  # a single split cannot filter anything either
+    assert '<label>class <select id="f-class">' in html2
+    s3 = _samples(2) + _samples(2, "val")
+    res3 = PipelineResult(s3, [], [Issue("G001", Severity.WARNING, s3[2].id, "val", "f", 0.5)])
+    html3, _ = render_report(res3, Config(), "ds")
+    assert '<label>split <select id="f-split">' in html3
+
+
+def test_strength_slider_is_explained():
+    s = _samples(2)
+    rel = {"measure": "area_frac", "value": 0.9, "median": 0.1, "normal_range": [0.05, 0.2],
+           "k": 3.5, "z": 9.0, "stats_source": "class", "class": 1}  # fmt: skip
+    res = PipelineResult(s, [], [Issue("R001", Severity.WARNING, s[0].id, "train", "x", 0.9, rel)])
+    html, _ = render_report(res, Config(), "ds")
+    assert TEXT["filter_strength"] in html and TEXT["filter_strength_help"] in html
+    assert "stricter than" not in html
+    assert 'title="Hides relative findings' in html
+
+
+def test_zero_per_check_k_is_shown_with_the_k_it_falls_back_to():
+    cfg = Config()
+    res = PipelineResult(_samples(1), [], [])
+    html, _ = render_report(res, cfg, "ds", checks_run=["G003"], provenance=effective_values(cfg))
+    assert "<code>relative_k_holes</code> = 0 (uses relative_k = 3.5)" in html
+    assert "<td>thresholds.relative_k_holes</td><td>0 (uses relative_k = 3.5)</td>" in html
+    assert cfg.thresholds.relative_k_holes == 0.0  # the value itself is unchanged
+    strict = Config()
+    apply_sensitivity(strict, "strict")
+    html2, _ = render_report(res, strict, "ds", checks_run=["G003"])
+    assert "relative_k_holes</code> = 0 (uses relative_k = 2.5)" in html2
+
+
+def test_severity_labels_and_merged_sample_column():
+    s = _samples(3)
+    issues = [
+        Issue("G001", Severity.WARNING, s[0].id, "train", "a", 0.5, {"cls": 1}),
+        Issue("G001", Severity.WARNING, s[0].id, "train", "b", 0.5, {"cls": 2}),
+        Issue("G001", Severity.WARNING, s[1].id, "train", "c", 0.5, {"cls": 1}),
+        Issue("G002", Severity.INFO, s[2].id, "train", "d", 0.2, {"cls": 1}),
+    ]
+    html, _ = render_report(PipelineResult(s, [], issues), Config(), "ds")
+    assert "(no ERROR)" not in html and "INFO only" not in html
+    assert "<strong>WARNING</strong>: 2" in html and TEXT["overview_bar_help"] in html
+    assert 'aria-label="Samples by their highest severity: ERROR 0, WARNING 2, INFO 1' in html
+    assert '<td class="num">2 samples (3 findings)</td>' in html  # G001: one sample twice
+    assert '<td class="num">1</td>' in html  # G002: same number, shown once
+
+
+def test_pair_checks_count_pairs_and_samples():
+    html, _ = render_report(_mixed(), Config(), "ds")
+    assert '<td class="num">1 pair(s) (2 samples)</td>' in html  # L002: one pair, two samples
