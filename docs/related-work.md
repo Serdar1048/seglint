@@ -1,5 +1,7 @@
 # Related work
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 Survey done on 2026-12-02 with GitHub/PyPI/web searches for `seglint`,
 `segmentation dataset validator` and `mask checker`. Only claims that could be checked
 against the tools' own documentation are listed; anything unverified is marked as such.

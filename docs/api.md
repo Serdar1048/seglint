@@ -1,5 +1,7 @@
 # Python API
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 The Python API runs the same checks, with the same defaults and the same configuration
 precedence as the command line. `seglint check` and `seglint calibrate` are thin layers over it:
 - arguments override your seglint.toml;

@@ -1,5 +1,7 @@
 # Getting started
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 seglint checks the masks of a segmentation dataset and lists the samples that look suspicious.
 It needs no model and no GPU, and it never judges the image content. This page takes you from
 installation to a report on your own data.

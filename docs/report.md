@@ -1,5 +1,7 @@
 # Reading the report
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 `seglint check <DATASET> --report report.html` writes one HTML file. It works offline (no
 server, no internet; images are embedded) and can be sent to a colleague as it is. To see one
 without your own data, run `seglint demo --out demo` and open `demo/report.html`, or open

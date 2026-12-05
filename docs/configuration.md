@@ -1,5 +1,7 @@
 # Configuration
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 Most datasets need no configuration file: a few command-line options (see
 [usage.md](usage.md)) are enough. Use a `seglint.toml` when you want to keep those options with
 the dataset, change a threshold, or judge new data against a reference set.

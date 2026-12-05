@@ -1,5 +1,7 @@
 # Troubleshooting
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 Each entry: what you see, why, and what to do.
 
 - [Every sample is S001 / S002 (image without a mask, mask without an image)](#every-sample-is-s001--s002)

@@ -1,5 +1,7 @@
 # Real-data benchmark (ISIC 2018 Task 1)
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 `scripts/benchmark_real.py` runs seglint on a real dataset and writes
 `summary.json` (flag rates, threshold sweeps, injection recall, timings) plus `suspicious.csv`
 (a short list of the most suspicious samples per check, for manual review) into `--out`.

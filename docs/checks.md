@@ -1,5 +1,7 @@
 # Check catalog
 
+Docs: [Getting started](usage.md) · [Reading the report](report.md) · [Configuration](configuration.md) · [Commands](cli.md) · [Python API](api.md) · [Checks](checks.md) · [Benchmarks](benchmarks.md) · [Troubleshooting](faq.md) · [Related work](related-work.md) · [README](../README.md)
+
 Every check reports something *suspicious*, never a verdict: datasets may use unusual but
 intentional conventions. `score` (0..1) ranks issues in reports. Structural checks describe
 file-level facts, so their score is always 1.0.
