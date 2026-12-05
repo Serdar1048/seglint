@@ -110,6 +110,7 @@ All notable changes to seglint are listed here. The format follows
   repository.
 - Unused functions removed: `hashing.image_hashes`, `png_masks._files`, `review.is_relative`.
 - docs/benchmarks.md says which run each G005 AUROC range comes from.
+- Fixed: package description (it said seglint never reads the images; the duplicate checks do).
 
 ## [0.1.0] - 2026-12-03
 
@@ -171,4 +172,5 @@ First public release. It includes the changes labelled v0.1.1, v0.1.1b and v0.1.
 - **The package is not on PyPI yet.** Install it from GitHub:
   `pip install git+https://github.com/Serdar1048/seglint`.
 
+[0.2.0]: https://github.com/Serdar1048/seglint/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Serdar1048/seglint/releases/tag/v0.1.0
