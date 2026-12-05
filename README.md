@@ -1,208 +1,177 @@
 # seglint
 
-**A health check for segmentation masks that never needs a model or the images' content.**
+A model-free health check for segmentation masks: it finds broken, empty, speckled, holed and
+duplicated masks before you train, without a model and without looking at the image content.
 
 [![CI](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml/badge.svg)](https://github.com/Serdar1048/seglint/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python 3.10 | 3.11 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](pyproject.toml)
-<!-- PyPI badge: add once the package is published on PyPI. -->
+![Python 3.10-3.13](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## What it is, and what it isn't
+**For** anyone who prepares or receives a segmentation dataset (medical, industrial, everyday
+photos). **Use it** before training, after a labelling round, or when a new batch of masks
+arrives. It reads image and mask files, checks the masks for problems that are visible in the
+mask itself (missing files, empty masks, masks filling the image, specks, holes, fragments,
+unusual masks for this dataset, duplicate images and leakage between splits) and writes one HTML
+report. **It does not** judge whether a mask matches its image: a shifted mask or a mask that is
+slightly too large looks normal to it. Every finding is a suspicion for you to look at, not a
+verdict.
 
-seglint looks at segmentation **masks** (and their files) before you train anything. It lists
-samples that are *suspicious*:
+![Report overview: summary, samples by severity and "Where to start"](docs/img/report_overview.png)
 
-- **Absolute problems:** a definite or near-certain defect, such as a missing, unreadable or
-  wrongly sized file, an empty mask, or a mask that is (almost) empty or fills (almost) the
-  whole image.
-- **Relative problems:** a mask that is extreme for *this* dataset in area, position, shape or
-  number of parts, or that has holes, specks or many fragments. Thresholds come from the
-  dataset itself (median and spread).
-- **Dataset hygiene:** byte-identical and near-duplicate images, also across train/val/test,
-  and duplicate pairs whose masks disagree.
+![WARNING tab: findings grouped by check, with image, mask and overlay](docs/img/report_warning.png)
 
-It does **not** compare a mask with its image. A mask that is shifted, slightly grown or shrunk,
-drawn as a coarse polygon, or belongs to another image looks like a normal mask on its own, and
-seglint does not find it. The benchmark below measures this (AUROC 0.42-0.50, i.e. chance). It
-is not a replacement for model-based label-error tools; it runs before them.
+The screenshots come from the demo's synthetic data. Open the full example report:
+[docs/sample_report.html](docs/sample_report.html) (download it and open it in a browser).
 
-## Install
+## Quick start
 
-```bash
-pip install git+https://github.com/Serdar1048/seglint
+```
+pip install seglint
+seglint demo --out demo
+seglint check path/to/dataset --report report.html
 ```
 
-For development (from a clone):
+1. Install. The development version: `pip install git+https://github.com/Serdar1048/seglint.git`.
+2. `seglint demo` builds a small synthetic dataset with planted defects, checks it and writes
+   `demo/report.html`: a report to look at before you use your own data.
+3. `seglint check` scans your dataset (folders `images/` and `masks/`) and writes the report.
 
-```bash
-pip install -e ".[dev]"
-```
-
-Python 3.10-3.12. For compressed COCO RLE masks, also install the optional `coco` extra
-(pycocotools). Release notes: [CHANGELOG.md](CHANGELOG.md).
-
-## 30-second quickstart
-
-```bash
-seglint demo
-```
-
-This builds a small synthetic dataset with 10 planted defects (no download, no network). It then
-checks the dataset, writes an HTML report, and lists the planted defects next to what seglint
-reported. It takes a few seconds. Every planted defect is reported by its expected check. The report
-of this demo is [docs/sample_report.html](docs/sample_report.html):
-
-![The seglint report for the demo dataset](docs/img/sample_report.png)
-
-On your own data (`data/{train,val}/{images,masks}`, or `--images DIR --masks DIR`):
-
-```bash
-seglint check data/ --report report.html     # one offline HTML file
-seglint check data/ --budget 30              # all absolute findings + the 30 most suspicious uncertain samples
-seglint check data/ --sensitivity strict     # strict (k=2.5) | balanced (k=3.5, default) | relaxed (k=5.0)
-seglint calibrate data/ -o seglint.toml      # write thresholds + frozen statistics, with comments
-seglint check data/ --explain-config         # every effective setting and where it comes from
-```
-
-Other inputs: `--mask-suffix _segmentation`, `--binary` (0/255 masks), `--format coco
---coco-json FILE`, `--workers N`, `--select/--ignore IDS`. Exit code: 1 when a finding reaches
-`--fail-on` (default `error`), 2 on usage or input errors, 0 otherwise. If the reader of the
-output stops early (`seglint check data/ | head -1`), seglint stops quietly with exit code 141
-(128 + SIGPIPE, the usual Unix code for a closed pipe; 1 is kept for findings). The report and
-JSON files are written before anything is printed.
+Masks stored as 0/255 need `--binary`; masks named other than `<image>_mask`,
+`<image>_segmentation` or `<image>_gt` need `--mask-suffix`. The full walk-through, with the
+supported folder layouts and a complete example on ISIC 2018, is in
+[docs/usage.md](docs/usage.md).
 
 ## What it checks
 
-Full catalogue with measurements: [docs/checks.md](docs/checks.md).
+| Family | Codes | Looks for |
+|---|---|---|
+| Structure | S001-S008 | Files that do not pair up, unreadable files, image and mask of different sizes, class values outside your list, RGB or JPEG masks, EXIF rotation that may not match the mask. |
+| Absurd on its own | T001, T005, T006 | An empty mask, a nearly empty mask, a mask covering (almost) the whole image. |
+| Splits | T002, T004 | A class missing or very rare in one split; a split whose class mix differs from train. |
+| Geometry | G001-G003 | A class broken into many parts, tiny specks, small holes. |
+| Extreme for this dataset | R001-R004 | Area, position, shape or object count far from what is normal in this dataset. |
+| Duplicates and leakage | L001-L004 | Identical and near-duplicate images (also mirrored or rotated), the same image in two splits, duplicate pairs whose masks disagree. |
 
-**Budget class:** absolute findings are never cut by `--budget`. Uncertain findings are limited
-by it.
+Each check, its threshold, how it was measured and its known weak spot:
+[docs/checks.md](docs/checks.md). Two dataset-profile checks (G004 border contact, T003 image
+size) and one experimental check (G005 jagged outline) are off by default.
 
-| Checks | What they find | Budget class | Evidence |
-|---|---|---|---|
-| S001-S008 | missing mask or image, size mismatch, unreadable file, unknown class value, unexpected mask mode, EXIF orientation, lossy mask format | absolute | synthetic tests |
-| T001 | empty mask | absolute | measured |
-| T005 / T006 | near-empty mask / mask filling the image | absolute for WARNING (< 0.01% / >= 99%), uncertain for INFO | T006 measured; T005 not directly |
-| T002, T004 | class missing or rare in a split; class mix drift between splits | per split | synthetic tests |
-| G001, G002, G003 | too many fragments, specks, small holes (fixed, heuristic thresholds) | uncertain | measured |
-| R001-R004 | area, position, shape, object count extreme for this dataset | uncertain | R002 measured (relocation); R001 weak on ISIC |
-| L001-L004 | identical or near-duplicate images (also across splits), duplicates with different masks | hygiene | synthetic tests |
-| G004, T003 | border contact, image-size spread | dataset profile (information only) | no ranking value measured |
-| G005 | jagged boundary | off by default (`--experimental`) | chance level |
+## What it cannot catch
 
-The image-mask alignment check (M001) is out of scope for v0.1 and not implemented.
+- **Errors that are visible only against the image.** A shifted mask, a mildly grown or shrunk
+  mask, a coarse polygon or the mask of another image look like normal masks. In the controlled
+  benchmark these damage kinds ranked at chance level (AUROC 0.42-0.50,
+  [benchmarks.md, "Headline"](docs/benchmarks.md#headline)). This is by design: seglint does not
+  read the image content.
+- **Cropped duplicates.** Near-duplicates are found less often the more they are cropped: on ISIC
+  images 95% at 1% per side, 72% at 2%, 43% at 3%, 11% at 5%
+  ([checks.md, "Known limitations"](docs/checks.md#known-limitations-per-check)).
+- **Specks next to ignore pixels.** A small component that touches an ignore pixel is not counted
+  as a speck: it is usually a piece that a void band cut off. Where a void band outlines every
+  object, specks inside the band are not found
+  ([benchmarks.md, "Post-hoc change: ignore pixels"](docs/benchmarks.md#post-hoc-change-ignore-pixels-made-after-the-voc-run-not-pre-registered)).
+- **Masks that are unusual on purpose.** Relative checks compare a mask with the rest of the
+  dataset; they assume that defects are a minority.
 
-## What it finds, measured
+## How to read results
 
-From a **pre-registered** controlled perturbation benchmark (design and expectations committed
-before the run; seglint `ba5a682`, v0.1 defaults).
-- **Data:** 300 ISIC 2018 Task 1 masks. In the primary "realistic" layout, 30 are damaged on
-  purpose and 270 are untouched.
-- **AUROC:** how well the ranking separates damaged from untouched masks (0.5 = chance); the
-  95% bootstrap lower bound is shown.
-- **Details:** all levels, a 50%-damaged layout and a partial check on Oxford-IIIT Pet are in
-  [docs/benchmarks.md](docs/benchmarks.md#final-perturbation-benchmark-results).
+A **finding is a suspicious sample, not a confirmed error**. Open the image and the mask and
+decide. ERROR means a file, structure or leakage problem; WARNING a likely defect; **INFO is
+worth a look but has low priority**. The report's first page separates **definite defects**
+(missing files, empty masks and similar, never cut by `--budget`) from **samples to review**
+(heuristic limits and dataset-relative findings). How to read every part of the report:
+[docs/report.md](docs/report.md).
 
-| Damage (heaviest measured level) | Caught? | Lower 95% bound of AUROC | Main check |
-|---|---|---|---|
-| empty mask | yes | 0.95 | T001 |
-| mask filling the image | yes | 0.94 | T006 |
-| holes inside the mask | yes | 0.84-0.94 (3-30 holes) | G003 |
-| specks outside the mask | yes | 0.91-0.96 (3-30 specks) | G002, G001, R004 |
-| mask cut into 5-40 pieces | yes | 0.94-0.96 | R004, G001, G002 |
-| mask moved by 1-1.5 lesion sizes | yes | 0.82-0.94 | R002 (relative) |
-| mask moved by half a lesion size | partly | 0.68 | R002 |
-| mask grown by 25-50% of its size | no on ISIC | 0.47-0.51 | T006 on a few |
-| mask shrunk by 25% of its size | no on ISIC (partly on Pet: 0.70, 0.65 after v0.1.1) | 0.42 | - |
-| shift, grow/shrink by 2-10%, coarse polygon, another image's mask, smooth roughening | no (by design) | upper bounds <= 0.58, AUROC 0.42-0.50 | - |
+## Validation
 
-- **Untouched masks** in the same runs: 3-4% get a WARNING and 10-20% any finding on ISIC, 0-1%
-  and 3-9% on Pet. These are flag rates on real data with its own defects, not false-alarm rates.
-- **Post-hoc changes (v0.1.1, v0.1.1b, v0.1.1c).** These were made after the test: the budget
-  rule, a majority notice, R001 on a logit scale, and the budget classes. They were re-measured
-  on the same data and are labelled as outside the pre-registered test in
-  [docs/benchmarks.md](docs/benchmarks.md#post-hoc-changes-v011-not-part-of-the-pre-registered-test).
-  On ISIC every AUROC above is unchanged.
-  - With `--budget 30`, every perturbed empty or image-filling mask is in the list (v0.1: 73% /
-    63%).
-  - The list stays 30-32 rows for the other kinds.
+Everything below is in [docs/benchmarks.md](docs/benchmarks.md) and
+[docs/checks.md](docs/checks.md), with the exact commits and commands.
 
-### Known limits
+- **Synthetic data:** every T/G check found all injected defects, and none of the 1200 clean
+  synthetic samples was flagged ([checks.md, "Cross-check summary"](docs/checks.md#cross-check-summary-synthetic-10-seeds-120-clean--46-injected-samples-each)).
+  Synthetic distributions are tighter than real ones.
+- **ISIC 2018 Task 1 (2594 masks):** 21.2% of the samples have at least one finding, 5.0% a
+  WARNING. These are **flag rates, not false-alarm rates**: ISIC has its own annotation problems,
+  and a flag may be right
+  ([benchmarks.md, "Flag rates next to ISIC"](docs/benchmarks.md#flag-rates-next-to-isic)).
+- **Pre-registered controlled damage test** (expectations committed before the run; 300 ISIC
+  masks, 30 of them damaged per variant): the expectation held for **32 of 34** measurable
+  variants ([benchmarks.md, "Headline"](docs/benchmarks.md#headline)).
+  - Found: empty, image-filling, holed, speckled and fragmented masks, and masks moved far from
+    their place (AUROC lower bounds 0.82-0.96).
+  - Not found: shift, mild grow or shrink, coarse polygons, smooth boundary changes, another
+    image's mask (AUROC 0.42-0.50), and heavy grow or shrink on ISIC, whose lesion sizes vary
+    too much.
+- **Negative results:** the jagged-outline check G005 measured at chance level (AUROC 0.48-0.52)
+  and is off by default ([checks.md, "Evidence status"](docs/checks.md#evidence-status-per-check-final-perturbation-benchmark-v01-defaults)).
+  A small blind test (one reviewer, 60 ISIC masks, older defaults) found no evidence that the
+  top flags separate problematic masks from the rest: 8 of 30 flagged and 6 of 30 unflagged
+  masks were labelled problematic ([benchmarks.md, "Blind test"](docs/benchmarks.md#blind-test-on-isic-2018-task-1)).
+- **Precision has not been measured:** how many of the flagged samples are really wrong is not
+  known. No test with an independent labeller has been done.
+- A second, non-medical dataset (Pascal VOC) exposed a false-alarm source around ignore pixels,
+  which was fixed; details in [docs/benchmarks.md](docs/benchmarks.md#post-hoc-change-ignore-pixels-made-after-the-voc-run-not-pre-registered).
 
-- **Errors visible only against the image are out of scope.** This covers shift, mild
-  dilation/erosion, coarse polygons, wrong masks and smooth roughening. An earlier blind test (60
-  masks, one reviewer, older defaults) found no evidence that the flags separate masks a person
-  judged problematic (27% vs 20%, intervals overlap).
-- **Evidence is limited.**
-  - One base dataset (ISIC 2018 Task 1) and a partial check on Oxford-IIIT Pet (binary pet
-    masks).
-  - No test with an independent labeller has been done.
-  - Most fixed thresholds were chosen on ISIC.
-- **Relative checks assume defects are a minority.**
-  - They also need 50 samples (30 per class; otherwise they are skipped with a notice).
-  - A dataset of very varied objects makes "normal" wide and these checks quiet. For example, on
-    ISIC R001 flags no area as extreme.
-  - As an extra safeguard, seglint prints a notice when one relative check flags more than 20% of
-    the samples. Findings and exit code are unchanged.
-- **Position (R002)** is only informative when objects sit in a consistent place across the
-  dataset (ISIC lesions are centred). For objects that can be anywhere, such as satellite
-  images, it says nothing.
-- **Leakage search** misses copies cropped by 2% per side or more, and transforms beyond the 8
-  flips and rotations.
-- **G001-G003 findings can be cut by `--budget`.** Their thresholds are heuristic, so the budget
-  limits them. They are still reported as WARNING findings.
+## Runtime
+
+Time depends mostly on image size: the scan reads every image for the duplicate checks. One
+machine (Windows 11, 20 logical cores, Python 3.13, 8 workers), median of 3 runs
+([benchmarks.md, "Runtime"](docs/benchmarks.md#runtime)):
+
+| Dataset | Scan | Report |
+|---|---:|---:|
+| ISIC 2018 Task 1, 2594 JPEGs up to about 4500x6700 px | 184.67 s | 45.35 s |
+| Synthetic, 9999 small PNGs | 26.42 s | 1.01 s |
 
 ## Configuration
 
-- `seglint calibrate data/ -o seglint.toml` writes the dataset's statistics and proposed
-  thresholds, each with a plain-English comment.
-  - With that file, `seglint check --config seglint.toml` judges new data against the frozen
-    statistics.
-  - Text above the generated marker is yours and survives a re-run.
-- Precedence: command-line flags > your keys in `seglint.toml` > values written by `calibrate` >
-  built-in defaults.
-- `seglint check ... --explain-config` prints every effective value with its source.
-- A `[tool.seglint]` table in `pyproject.toml` works as well. Details:
-  [docs/checks.md](docs/checks.md) ("`seglint calibrate`, sensitivity, budget and config
-  precedence").
+Most datasets need only command-line options. To keep settings with the dataset or change a
+threshold, put a `seglint.toml` next to it:
 
-## Python API
+```toml
+mask_suffix = "_mask"
 
-```python
-import seglint
+[classes]
+0 = "background"
+1 = "lesion"
 
-result = seglint.check("data/", budget=30)
-print(result.summary["by_check"], result.failed)
-result.write_report("report.html")
-
-seglint.calibrate("data/").write_toml("seglint.toml")
+[thresholds]
+small_hole_warn_area_frac = 0.004   # G003: WARNING only from 0.4% of the class area
 ```
 
-The CLI is built on this API: the same options, defaults and findings. Reference:
-[docs/api.md](docs/api.md).
+Command-line options override your file, which overrides values written by `seglint calibrate`,
+which override the defaults. `seglint check <DATASET> --explain-config` prints every value and
+its source. All keys, `seglint calibrate` and the sensitivity presets:
+[docs/configuration.md](docs/configuration.md). Every option: [docs/cli.md](docs/cli.md).
+Python API: [docs/api.md](docs/api.md). Problems: [docs/faq.md](docs/faq.md).
+
+## Roadmap
+
+- Change thresholds in the report and see the result live (a planned `serve` command).
+- A GitHub Action and a pre-commit hook.
+- Experimental checks that look at the image (mask-image agreement).
+- Validation on more datasets (for example BUSI, breast ultrasound).
+- A precision measurement with an independent labeller.
 
 ## Related work
 
-Model-based tools such as cleanlab find label errors from a trained model's predictions. They can
-catch errors that need the image, which seglint cannot, but they need a model first. seglint is
-complementary: it runs before training, without a model, and focuses on mask files and mask
-geometry. Dataset frameworks such as Datumaro validate class statistics. Tools such as FiftyOne
-Brain and fastdup find duplicate images, partly with embeddings. In our survey we found no
-general, pip-installable, model-free linter focused on segmentation masks; that statement is
-limited to the search described in [docs/related-work.md](docs/related-work.md).
+Tools such as cleanlab find label errors from a trained model's predictions. seglint works
+before any model exists and needs none; the two are complementary: cleanlab can catch errors
+that need the image, seglint catches mask defects without training. A comparison with other
+tools: [docs/related-work.md](docs/related-work.md).
 
-## Contributing
+## Citation and acknowledgments
 
-```bash
-pip install -e ".[dev]"
-ruff check . && ruff format --check .
-pytest                       # fast: skips tests marked slow
-pytest --runslow --cov       # everything, as CI runs it (coverage gate 80%)
-python scripts/make_sample_report.py   # after a change to the checks or the report
-```
+The measurements use the ISIC 2018 Task 1 data. **This repository contains no ISIC images or
+masks**, only numbers measured on them. The ISIC 2018 data is under a non-commercial licence
+(CC BY-NC); get it from the ISIC challenge site and follow its terms. If you use it, cite:
 
-Use Conventional Commits. CI runs on ubuntu and windows with Python 3.10, 3.11 and 3.12. Every
-number in the README and the docs must come from a measurement in the repository.
+- N. Codella et al., "Skin Lesion Analysis Toward Melanoma Detection 2018: A Challenge Hosted by
+  the International Skin Imaging Collaboration (ISIC)", 2019,
+  [arXiv:1902.03368](https://arxiv.org/abs/1902.03368).
+- P. Tschandl, C. Rosendahl, H. Kittler, "The HAM10000 dataset, a large collection of
+  multi-source dermatoscopic images of common pigmented skin lesions", Scientific Data 5, 180161
+  (2018).
 
 ## License
 
