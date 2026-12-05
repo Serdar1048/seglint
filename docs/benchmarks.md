@@ -978,3 +978,89 @@ ISIC images are JPEGs of up to about 4500x6700 px, so pass 1 (decoding the image
 the size checks) and the report (image thumbnails) take most of the time. The synthetic set
 (`tests/fixtures/make_stat_geo.py`, small PNGs) is faster per sample. The Pascal VOC 2012 time is
 in the VOC results below.
+
+## Second dataset: Pascal VOC 2012 (pre-registered)
+
+Written and committed **before** seglint was run on VOC. The expectations below are not changed
+after the run; the results section that follows compares against them as they stand here.
+
+**Data.** Pascal VOC 2012 trainval, from the official site (`VOCtrainval_11-May-2012.tar`, MD5
+`6cd6e144f989b92b3379bac3b3de84fd`). The segmentation subset: 2913 class masks
+(`SegmentationClass`), split by `ImageSets/Segmentation/train.txt` (1464) and `val.txt` (1449).
+The images are Flickr photos and are not redistributed here; no VOC image, mask or report is in
+this repository.
+
+**Layout.** seglint pairs images and masks by file name and reads splits from folders. VOC keeps
+all 17,125 photos in one folder and the split in text files, so `scripts/prepare_voc.py` builds
+layout A (`train/images`, `train/masks`, `val/images`, `val/masks`, hard links, the source is only
+read) and a `classes.json` with the 21 class names. The loader is unchanged.
+
+**Settings.** The masks are palette PNGs (mode `P`) whose pixel values are the class ids: 0
+background, 1-20 the object classes, 255 the "void" band drawn around every object and over
+difficult regions. So: classes 0..20 declared with `--classes`, `ignore_index` 255 (the default),
+multi-class (no `--binary`), no `--palette` (the palette colours only matter for display), and the
+defaults otherwise (`balanced`, k = 3.5, `--budget 30`):
+
+```
+python scripts/prepare_voc.py <VOC>/VOCdevkit/VOC2012 <VOC_PREPARED>
+seglint check <VOC_PREPARED> --classes <VOC_PREPARED>/classes.json --workers 8 --budget 30 \
+    --report bench_out/voc/report.html --json bench_out/voc/results.json
+```
+
+**How an expectation is judged.** Rates are shares of the 2913 samples flagged by the check (any
+severity unless stated). *Held* = the measured value is inside the stated range; *partly* = outside
+it, but by less than a factor of 2 (or by at most 5 samples for ranges that start at 0); *no* =
+otherwise. ISIC numbers for comparison are from the same commit and defaults (`--binary`, 2594
+samples).
+
+### Expectations per check
+
+| Check | Expected on VOC | Reasoning |
+|---|---|---|
+| S001 / S002 missing mask or image | 0 | `prepare_voc.py` links only listed ids that have both files. |
+| S003 size mismatch | 0 | The masks were drawn on these images. |
+| S004 unreadable | 0 | Official archive, MD5 checked. |
+| S005 unknown class value | 0 | Values are 0..20 and 255; 255 is the ignore index, not a class. |
+| S006 unexpected mode | 0 | Mode `P` is an indexed single-channel mode: the index is read as the class id and the palette colours are not used. (Converting the masks to RGB first would make every mask an S006 finding.) |
+| S007 EXIF orientation | 0 (range 0-5) | I expect no orientation tags 5-8 in the VOC JPEGs; not checked beforehand. |
+| S008 lossy mask format | 0 | All masks are PNG. |
+| T001 empty mask | 0 (0-3) | Every image in the segmentation subset was chosen because it holds labelled objects; only a mask whose objects are entirely void could fire. |
+| T005 near-empty | 0-10 (WARNING 0-2) | Foreground below 0.1% of a ~500x375 image is below ~190 px; only images whose objects are all tiny. |
+| T006 full image | 0-15, mostly INFO | Close-ups (cats, sofas) exist, but the void band and some background usually keep the foreground below 95%. ISIC: 9 INFO. |
+| T002 rare / missing class per split | 0 | Every class is far above 0.03% of the labelled pixels in both splits. |
+| T004 class mix drift | 0 | The organisers split train/val with similar class mixes. |
+| G001 fragments (> 10 components of one class) | 1-5% | Crowds, flocks, rows of bottles or chairs; the void band also splits touching instances and occluded objects into pieces. ISIC: 0. |
+| G002 specks (<= 18 px on a 500x375 image) | 3-12% (WARNING, >= 3 specks in a class: 0.5-3%) | Pieces of occluded objects and very small far objects. ISIC: 0. |
+| G003 small holes (<= ~93 px) | 4-15%; WARNING 40-70% of the G003 samples | Polygon outlines have few pixel-level pockets (the main ISIC source), but void islands and small gaps inside objects (wheels, chair backs, arms) count as holes. Objects are smaller than ISIC lesions, so one hole is a larger share of the class: more of the flagged samples reach the WARNING share. ISIC: 12.3%, WARNING 30% of those. |
+| R001 area | 0.5-3% | Object size varies widely within a class, so the normal range is wide. ISIC: 3 samples (0.1%). |
+| R002 position | 1-5% | Objects are anywhere in the frame, so the per-class spread is wide. ISIC: 5.6%. |
+| R003 shape | 1-5% | Poses vary within a class. ISIC: 1.5%. |
+| R004 object count | 10-25% | For most classes more than half of the images hold one component of that class, so the scale falls to the mean-absolute-deviation rule or the floor, and 3 or more components (groups of people, sheep, bottles, chairs, objects split by the void band) become extreme. This is the most uncertain line; the majority notice (> 20% for one check) may appear. ISIC: 9 samples (0.3%). |
+| R001-R004 fallback | no class falls back | Fallback to all-class statistics needs fewer than 30 samples of a class; I expect every VOC class to appear in more than 30 of the 2913 masks. |
+| L001 byte-identical images | 0 (0-2) | Curated photos, one file per id. |
+| L002 near-duplicates in a split | 0-20 pairs, mostly INFO ("similar") | Series of shots of the same scene by one photographer. ISIC: 48 findings (17 WARNING, 31 INFO). |
+| L003 near-duplicates across train/val | 0-10 pairs | The same series can fall into both lists. |
+| L004 duplicate pair, masks disagree | 0-5 | Runs only on near-identical pairs, which should be rare. ISIC: 10 INFO. |
+
+### Total
+
+- **Samples with at least one finding: 25-45%** (ISIC: 21.2%, 549 of 2594). Main drivers:
+  R004, G003, G002, G001.
+- **Samples whose most severe finding is WARNING or ERROR: 5-15%**; the rest INFO (ISIC: WARNING
+  5.0%, INFO 16.2%, ERROR 0).
+
+### Where VOC will differ from ISIC, and why
+
+1. **R004 will flag far more than on ISIC**, because several objects of one class are normal in
+   VOC while the per-class median is one component.
+2. **G001 and G002 will fire on VOC (0 on ISIC)**, because VOC images hold several objects and the
+   void band splits instances into components.
+3. **R002 will flag fewer samples than on ISIC**, because a dermoscopy lesion is centred by
+   protocol while VOC objects are anywhere in the photo.
+4. **G003 will be WARNING more often among its findings than on ISIC**, because VOC objects are
+   smaller, so the same hole is a larger share of the class.
+5. **L002 will find fewer pairs than on ISIC**, because ISIC holds several photos of the same
+   lesion and VOC holds distinct photos.
+
+Limits stated in advance: VOC has no ground truth for annotation errors, so a flag rate is not a
+false-alarm rate; this is one run on one machine.
