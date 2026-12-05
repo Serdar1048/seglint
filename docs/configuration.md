@@ -53,7 +53,7 @@ This prints every key, its effective value and where the value comes from (`defa
 
 From strongest to weakest:
 
-1. command-line options (for example `--ignore-index 0`, `--sensitivity strict`);
+1. command-line options (for example `--ignore-index 254`, `--sensitivity strict`);
 2. your keys in `seglint.toml`;
 3. values written by `seglint calibrate` (the `[calibrated]` part of the file);
 4. built-in defaults.

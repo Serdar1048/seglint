@@ -103,7 +103,7 @@ palette.
 **Fix:** set the value your dataset uses for void pixels:
 
 ```
-seglint check <DATASET> --ignore-index 0
+seglint check <DATASET> --ignore-index 254
 ```
 
 If 255 is a real class, choose an ignore index that never appears in your masks.
